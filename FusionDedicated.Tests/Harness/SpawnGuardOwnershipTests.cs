@@ -31,14 +31,15 @@ public class SpawnGuardOwnershipTests
         => player.Send(FusionProtocol.BuildSpawnRequest(player.SmallId, barcode, new Vec3(0, 0, 0), 1));
 
     [Fact]
-    public void A_kept_prop_a_player_has_taken_survives_a_spawn_guard_purge_of_that_player()
+    public void A_kept_prop_adopted_by_a_player_survives_a_spawn_guard_purge_of_that_player()
     {
         using var world = LimitOfTwo();
         KeptProp(world, 900);
 
         var joel = world.Join(JoelId, "Joel");
         joel.FinishLoading();
-        world.Server.Entities.SetOwner(900, joel.SmallId);
+
+        Assert.Equal((byte?)joel.SmallId, world.Server.Entities.Get(900)!.OwnerSmallId);
 
         world.Spawn(joel, 300, "Pack.Spawnable.Crate", 0, 0, 0);
         world.Spawn(joel, 301, "Pack.Spawnable.Crate", 0, 0, 0);

@@ -110,8 +110,8 @@ public class SteadyOwnerTests
         world.Server.Players.Get(joel.SmallId)!.JoinedAt =
             world.Server.Players.Get(kanza.SmallId)!.JoinedAt - TimeSpan.FromMinutes(10);
 
-        var ridden = world.Server.Entities.Register(900, "Pack.Spawnable.Car", 0, 1f, 2f, 3f);
-        ridden.Occupied = true;
+        var kept = world.Server.Entities.Register(900, "spudgun1001.Payphone.Spawnable.PayphoneWall", 0, 1f, 2f, 3f);
+        kept.Persistent = true;
         world.Server.Entities.SetOwner(900, null);
 
         world.Join(NewbieId, "Newbie");
