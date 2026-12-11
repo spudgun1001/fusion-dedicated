@@ -115,9 +115,58 @@ public class KeptPropReturnTests
         var (world, _, _) = WorldWithKeptPropOwnedByJoel();
         using var __ = world;
 
+        world.Advance(TimeSpan.FromSeconds(3));
         world.Tick();
 
         Assert.Null(world.Server.Entities.Get(Kept)!.OwnerSmallId);
+    }
+
+    [Fact]
+    public void A_kept_prop_still_moving_keeps_its_owner()
+    {
+        var (world, joel, _) = WorldWithKeptPropOwnedByJoel();
+        using var __ = world;
+
+        world.Advance(TimeSpan.FromSeconds(3));
+        joel.Send(FusionProtocol.BuildEntityPoseUpdate(joel.SmallId, Kept, new Vec3(1, 1.5f, 3), Quat.Identity, new Vec3(0, -3, 0), Vec3.Zero));
+        world.Tick();
+
+        Assert.Equal((byte?)joel.SmallId, world.Server.Entities.Get(Kept)!.OwnerSmallId);
+    }
+
+    [Fact]
+    public void A_holstered_kept_prop_keeps_its_owner()
+    {
+        var (world, joel, _) = WorldWithKeptPropOwnedByJoel();
+        using var __ = world;
+        joel.Send(ClientMessages.SlotInsert(joel.SmallId, joel.SmallId, Kept, 1));
+
+        world.Advance(TimeSpan.FromSeconds(3));
+        world.Tick();
+
+        Assert.Equal((byte?)joel.SmallId, world.Server.Entities.Get(Kept)!.OwnerSmallId);
+    }
+
+    [Fact]
+    public void A_prop_just_kept_goes_back_to_nobody_for_everybody()
+    {
+        using var world = new World();
+        world.Server.Props = new FusionDedicated.Server.Props.PersistentPropStore(
+            Path.Combine(Path.GetTempPath(), "fusion-kept-return-" + Guid.NewGuid().ToString("N"), "props.json"));
+        var joel = world.Join(76561198000000001, "Joel");
+        joel.FinishLoading();
+        var newbie = world.Join(76561198000000002, "Newbie");
+        newbie.FinishLoading();
+        world.Spawn(joel, Kept, "spudgun1001.Payphone.Spawnable.PayphoneWall", 1, 2, 3);
+        Assert.True(world.Server.KeepProp(Kept, ""));
+        int from = world.Transport.SentTo(newbie.Connection).Count;
+
+        world.Advance(TimeSpan.FromSeconds(3));
+        world.Tick();
+
+        Assert.Null(world.Server.Entities.Get(Kept)!.OwnerSmallId);
+        Assert.Contains(SentSince(world, newbie, from), IsOwnershipToNobody);
+        Assert.Contains(SentSince(world, newbie, from), e => IsPoseFor(e) && e.Sender == PlayerRegistry.ServerSmallId);
     }
 
     [Fact]

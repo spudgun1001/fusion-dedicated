@@ -3080,7 +3080,7 @@ public sealed class FusionServer : IDisposable
                 // prop goes as owned by player 0, who is nobody, so every game freezes it
                 // and the first grab claims it, instead of one player simulating them all.
                 byte owner = entity.OwnerSmallId
-                    ?? (entity.PluginSpawned || entity.Occupied || HoldersOf(entity.Id).Count > 0
+                    ?? ((entity.PluginSpawned && !entity.Persistent) || entity.Occupied || HoldersOf(entity.Id).Count > 0
                         ? Adopt(entity, player)
                         : PlayerRegistry.ServerSmallId);
 
@@ -3259,10 +3259,7 @@ public sealed class FusionServer : IDisposable
 
         store.Save();
 
-        // Ownerless from here on. The next join catch-up adopts it to an online
-        // player, the same as any other ownerless entity.
-        Entities.SetOwner(entityId, null);
-
+        // Its keeper keeps simulating it until the sweep hands it to nobody and tells everybody.
         Log("INFO", $"'{entity.ShortName}' will be put back on {Config.LevelTitle}");
         return true;
     }
@@ -5768,12 +5765,14 @@ public sealed class FusionServer : IDisposable
     /// </summary>
     private void PassToHolder(ConnectedPlayer releaser, ushort entityId)
     {
-        if (Entities.Get(entityId) is { Persistent: true } kept)
+        var entity = Entities.Get(entityId);
+
+        if (entity is { Persistent: true })
         {
-            kept.LetGoAt = Clock();
+            entity.LetGoAt = Clock();
         }
 
-        if (Entities.Get(entityId) is not { } entity
+        if (entity == null
             || WorldCatchup.NextHolder(releaser.SmallId, entity.OwnerSmallId, _grabs.HoldersOf(entityId)) is not { } next
             || Players.Get(next) is not { } holder)
         {
@@ -6766,20 +6765,19 @@ public sealed class FusionServer : IDisposable
     private DateTime _lastHealthLog = DateTime.MinValue;
 
     /// <summary>
-    /// Once a minute, what Steam measures of each player's connection, so a player who lags can be told
-    /// apart from one whose game is slow. Only a bad connection reaches the console.
-    /// </summary>
-    /// <summary>
     /// Hands a kept prop nobody holds or rides back to nobody, so no game simulates it.
     /// The ownership change stops every game's freeze timer, so a bodiless pose from
-    /// player 0, its owner now, starts it again.
+    /// player 0, its owner now, starts it again. A prop still moving waits, or every
+    /// game would freeze it in mid air.
     /// </summary>
     private void ReturnKeptProps(DateTime now)
     {
+        var rest = TimeSpan.FromSeconds(2);
+        var inUse = EntitiesInUse();
         var taken = Entities.Entities
-            .Where(e => e.Persistent && e.OwnerSmallId != null && !e.Occupied
-                        && HoldersOf(e.Id).Count == 0
-                        && (e.LetGoAt == null || now - e.LetGoAt >= TimeSpan.FromSeconds(2)))
+            .Where(e => e.Persistent && e.OwnerSmallId != null && !e.Occupied && !inUse.Contains(e.Id)
+                        && now - e.LastUpdate >= rest
+                        && (e.LetGoAt == null || now - e.LetGoAt >= rest))
             .ToList();
 
         foreach (var entity in taken)
@@ -6795,6 +6793,10 @@ public sealed class FusionServer : IDisposable
         }
     }
 
+    /// <summary>
+    /// Once a minute, what Steam measures of each player's connection, so a player who lags can be told
+    /// apart from one whose game is slow. Only a bad connection reaches the console.
+    /// </summary>
     private void LogConnectionHealth()
     {
         var now = Clock();

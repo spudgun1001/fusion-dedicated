@@ -66,6 +66,22 @@ public class JoinLeavesUnownedTests
     }
 
     [Fact]
+    public void A_kept_prop_a_plugin_spawned_stays_with_nobody_when_somebody_joins()
+    {
+        using var world = new World();
+        var joel = world.Join(76561198000000001, "Joel");
+        joel.FinishLoading();
+        var kept = world.Server.Entities.Register(900, "spudgun1001.NPCShopKeeper.Spawnable.ShopHuman", joel.SmallId, 1f, 2f, 3f);
+        kept.Persistent = true;
+        kept.PluginSpawned = true;
+        world.Server.Entities.SetOwner(900, null);
+
+        world.Join(76561198000000002, "Newbie");
+
+        Assert.Null(world.Server.Entities.Get(900)!.OwnerSmallId);
+    }
+
+    [Fact]
     public void An_ownerless_prop_somebody_holds_is_still_adopted()
     {
         using var world = new World();
