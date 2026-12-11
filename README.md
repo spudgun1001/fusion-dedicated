@@ -546,13 +546,7 @@ Handing a leaver's whole pile to one player froze that player's game: late in a 
 day that was about 590 props, and the heir timed out within 20 seconds.
 
 A player joining leaves those props unowned too. Only a prop somebody rides or holds, or
-one a plugin placed, is given to the longest-joined player.
-
-Kept props have no owner while nobody uses them, so every game freezes them and none
-simulates them. Grabbing one takes it for as long as it is held. Within about 12 seconds
-of the last hand leaving, the server takes it back and every game freezes it where it
-was let go; a restart puts it back where it was kept. The log counts kept props with an
-owner once a minute, and on a quiet server that count is 0.
+one the server or a plugin placed, is given to the longest-joined player.
 
 Props handed on stop being ownerless, so orphan cleanup never sees them. Left unchecked the world reaches the entity cap, and from then on **every
 spawn is silently refused**, the player pulls the trigger and nothing happens.
