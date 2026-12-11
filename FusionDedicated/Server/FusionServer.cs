@@ -3076,11 +3076,11 @@ public sealed class FusionServer : IDisposable
                 // Adopting rather than naming one for this message alone, so the next
                 // person told about it hears the same answer.
                 //
-                // Only what somebody rides or holds, or the server placed. A loose prop
-                // goes as owned by player 0, who is nobody, so it stays unowned like a
-                // leaver's and the first grab claims it, instead of a burst on one player.
+                // Only what somebody rides or holds, or a plugin spawned. A loose or kept
+                // prop goes as owned by player 0, who is nobody, so every game freezes it
+                // and the first grab claims it, instead of one player simulating them all.
                 byte owner = entity.OwnerSmallId
-                    ?? (entity.PluginSpawned || entity.Persistent || entity.Occupied || HoldersOf(entity.Id).Count > 0
+                    ?? (entity.PluginSpawned || entity.Occupied || HoldersOf(entity.Id).Count > 0
                         ? Adopt(entity, player)
                         : PlayerRegistry.ServerSmallId);
 
@@ -3143,8 +3143,8 @@ public sealed class FusionServer : IDisposable
     ///
     /// Only registering. The catch-up above sends every entity it knows about,
     /// props included, so sending them here as well put each prop on a client
-    /// twice. They are registered ownerless; the catch-up adopts each one to an
-    /// online player, and being persistent is what stops a cull taking them.
+    /// twice. They are registered ownerless and stay that way, so every game freezes
+    /// them, and being persistent is what stops a cull taking them.
     /// </summary>
     private void EnsurePersistentProps(ConnectedPlayer player)
     {

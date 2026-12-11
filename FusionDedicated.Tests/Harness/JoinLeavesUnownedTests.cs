@@ -33,6 +33,39 @@ public class JoinLeavesUnownedTests
     }
 
     [Fact]
+    public void A_kept_prop_stays_with_nobody_when_somebody_joins()
+    {
+        using var world = new World();
+        var joel = world.Join(76561198000000001, "Joel");
+        joel.FinishLoading();
+        var kept = world.Server.Entities.Register(900, "spudgun1001.Payphone.Spawnable.PayphoneWall", joel.SmallId, 1f, 2f, 3f);
+        kept.Persistent = true;
+        world.Server.Entities.SetOwner(900, null);
+
+        var newbie = world.Join(76561198000000002, "Newbie");
+        newbie.FinishLoading();
+
+        Assert.Null(world.Server.Entities.Get(900)!.OwnerSmallId);
+        Assert.Equal(PlayerRegistry.ServerSmallId, newbie.View.Entities[900].Owner);
+    }
+
+    [Fact]
+    public void A_held_kept_prop_keeps_its_owner_when_somebody_joins()
+    {
+        using var world = new World();
+        var joel = world.Join(76561198000000001, "Joel");
+        joel.FinishLoading();
+        var kept = world.Server.Entities.Register(900, "spudgun1001.Payphone.Spawnable.PayphoneWall", joel.SmallId, 1f, 2f, 3f);
+        kept.Persistent = true;
+        joel.Grab(900);
+        world.Server.Entities.SetOwner(900, null);
+
+        world.Join(76561198000000002, "Newbie");
+
+        Assert.NotNull(world.Server.Entities.Get(900)!.OwnerSmallId);
+    }
+
+    [Fact]
     public void An_ownerless_prop_somebody_holds_is_still_adopted()
     {
         using var world = new World();
