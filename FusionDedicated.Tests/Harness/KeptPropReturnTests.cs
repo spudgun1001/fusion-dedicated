@@ -121,22 +121,6 @@ public class KeptPropReturnTests
     }
 
     [Fact]
-    public void The_minute_log_counts_kept_props_with_an_owner()
-    {
-        var (world, joel, _) = WorldWithKeptPropOwnedByJoel();
-        using var __ = world;
-        world.Server.Entities.Register(901, "spudgun1001.Payphone.Spawnable.PayphoneWall", joel.SmallId, 4f, 2f, 3f).Persistent = true;
-        world.Server.Entities.SetOwner(901, null);
-        joel.Grab(Kept);
-
-        world.Tick();
-        world.Advance(TimeSpan.FromMinutes(1));
-        world.Tick();
-
-        Assert.Contains(world.Server.RecentLog(2000), e => e.Message == "Kept props with an owner: 1 of 2");
-    }
-
-    [Fact]
     public void A_loose_prop_that_is_not_kept_is_left_alone()
     {
         using var world = new World();

@@ -6806,14 +6806,6 @@ public sealed class FusionServer : IDisposable
 
         _lastHealthLog = now;
 
-        var kept = Entities.Entities.Where(e => e.Persistent).ToList();
-
-        if (kept.Count > 0)
-        {
-            Log("INFO", $"Kept props with an owner: {kept.Count(e => e.OwnerSmallId != null)} of {kept.Count}",
-                console: false);
-        }
-
         foreach (var player in Players.Players)
         {
             if (_transport.Health(player.Connection) is { } health)
