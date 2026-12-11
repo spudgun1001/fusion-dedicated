@@ -1210,6 +1210,28 @@ public static class FusionProtocol
         return message.ToArray();
     }
 
+    /// <summary>
+    /// A pose with no bodies. Fusion cannot apply it, so nothing moves, but it still
+    /// restarts the half second after which a game freezes a prop it does not own.
+    /// </summary>
+    public static byte[] BuildEntityWakePose(byte senderSmallId, ushort entityId)
+    {
+        var payload = new FusionNetWriter(4);
+
+        payload.WriteUInt16(entityId);
+        payload.Write((byte)0);
+
+        var message = new FusionNetWriter(32);
+
+        message.Write(TagEntityPoseUpdate);
+        message.Write(RelayTypeToOtherClients);
+        message.Write(ChannelUnreliable);
+        message.WriteNullable(senderSmallId);
+        message.WriteBlock(payload.ToArray());
+
+        return message.ToArray();
+    }
+
     /// <summary>The entity a pose is for, whatever its bodies hold, or null.</summary>
     public static ushort? TryReadEntityPoseId(ReadOnlySpan<byte> message)
     {

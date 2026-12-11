@@ -1,0 +1,136 @@
+using BonelabServerBrowser.Fusion;
+using FusionDedicated.Server;
+
+namespace FusionDedicated.Tests.Harness;
+
+/// <summary>
+/// A kept prop somebody took goes back to nobody once nobody holds it, with a pose from
+/// player 0 that sets every game's freeze timer going again.
+/// </summary>
+public class KeptPropReturnTests
+{
+    private const ushort Kept = 900;
+
+    private static (World World, FakePlayer Joel, FakePlayer Newbie) WorldWithKeptPropOwnedByJoel()
+    {
+        var world = new World();
+        var joel = world.Join(76561198000000001, "Joel");
+        joel.FinishLoading();
+        var newbie = world.Join(76561198000000002, "Newbie");
+        newbie.FinishLoading();
+
+        var kept = world.Server.Entities.Register(Kept, "spudgun1001.Payphone.Spawnable.PayphoneWall", joel.SmallId, 1f, 2f, 3f);
+        kept.Persistent = true;
+        world.Sync();
+
+        return (world, joel, newbie);
+    }
+
+    private static List<Envelope> SentSince(World world, FakePlayer player, int from)
+        => world.Transport.SentTo(player.Connection).Skip(from)
+            .Select(s => Envelope.Read(s.Message))
+            .Where(e => e != null)
+            .Select(e => e!.Value)
+            .ToList();
+
+    // Fusion writes ids big-endian.
+    private static ushort IdAt(byte[] payload, int at) => (ushort)(payload[at] << 8 | payload[at + 1]);
+
+    private static bool IsOwnershipToNobody(Envelope e)
+        => e.Tag == FusionProtocol.TagEntityOwnershipResponse
+           && e.Payload.Length >= 3 && e.Payload[0] == PlayerRegistry.ServerSmallId
+           && IdAt(e.Payload, 1) == Kept;
+
+    private static bool IsPoseFor(Envelope e)
+        => e.Tag == FusionProtocol.TagEntityPoseUpdate && IdAt(e.Payload, 0) == Kept;
+
+    private static void Release(FakePlayer player)
+        => player.Send(FusionProtocol.BuildRelease(player.SmallId, FusionProtocol.Handedness.RIGHT));
+
+    [Fact]
+    public void A_kept_prop_let_go_of_goes_back_to_nobody()
+    {
+        var (world, joel, newbie) = WorldWithKeptPropOwnedByJoel();
+        using var _ = world;
+        joel.Grab(Kept);
+        Release(joel);
+        int from = world.Transport.SentTo(newbie.Connection).Count;
+
+        world.Advance(TimeSpan.FromSeconds(3));
+        world.Tick();
+
+        Assert.Null(world.Server.Entities.Get(Kept)!.OwnerSmallId);
+        var sent = SentSince(world, newbie, from);
+        int handBack = sent.FindIndex(IsOwnershipToNobody);
+        int wake = sent.FindIndex(IsPoseFor);
+        Assert.True(handBack >= 0, "no ownership change to nobody");
+        Assert.True(wake > handBack, "no pose after the ownership change");
+        Assert.Equal(PlayerRegistry.ServerSmallId, sent[wake].Sender);
+        Assert.Equal(0, sent[wake].Payload[2]);
+    }
+
+    [Fact]
+    public void A_kept_prop_still_held_keeps_its_owner()
+    {
+        var (world, joel, _) = WorldWithKeptPropOwnedByJoel();
+        using var __ = world;
+        joel.Grab(Kept);
+
+        world.Advance(TimeSpan.FromSeconds(3));
+        world.Tick();
+
+        Assert.Equal((byte?)joel.SmallId, world.Server.Entities.Get(Kept)!.OwnerSmallId);
+    }
+
+    [Fact]
+    public void A_kept_prop_let_go_of_moments_ago_keeps_its_owner()
+    {
+        var (world, joel, _) = WorldWithKeptPropOwnedByJoel();
+        using var __ = world;
+        joel.Grab(Kept);
+        Release(joel);
+
+        world.Advance(TimeSpan.FromSeconds(1));
+        world.Tick();
+
+        Assert.Equal((byte?)joel.SmallId, world.Server.Entities.Get(Kept)!.OwnerSmallId);
+    }
+
+    [Fact]
+    public void A_kept_seat_with_a_rider_keeps_its_owner()
+    {
+        var (world, joel, _) = WorldWithKeptPropOwnedByJoel();
+        using var __ = world;
+        world.Server.Entities.Get(Kept)!.Occupied = true;
+
+        world.Advance(TimeSpan.FromSeconds(3));
+        world.Tick();
+
+        Assert.Equal((byte?)joel.SmallId, world.Server.Entities.Get(Kept)!.OwnerSmallId);
+    }
+
+    [Fact]
+    public void A_kept_prop_taken_without_a_grab_goes_back_to_nobody()
+    {
+        var (world, _, _) = WorldWithKeptPropOwnedByJoel();
+        using var __ = world;
+
+        world.Tick();
+
+        Assert.Null(world.Server.Entities.Get(Kept)!.OwnerSmallId);
+    }
+
+    [Fact]
+    public void A_loose_prop_that_is_not_kept_is_left_alone()
+    {
+        using var world = new World();
+        var joel = world.Join(76561198000000001, "Joel");
+        joel.FinishLoading();
+        world.Spawn(joel, 300, "Pack.Spawnable.Crate", 0, 0, 0);
+
+        world.Advance(TimeSpan.FromSeconds(3));
+        world.Tick();
+
+        Assert.Equal((byte?)joel.SmallId, world.Server.Entities.Get(300)!.OwnerSmallId);
+    }
+}

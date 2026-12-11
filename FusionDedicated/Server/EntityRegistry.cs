@@ -90,6 +90,9 @@ public sealed class TrackedEntity
     /// <summary>The rotation bytes a kept prop was kept with, so a joiner gets it the way round it was kept.</summary>
     public byte[] KeptRotation { get; set; } = Array.Empty<byte>();
 
+    /// <summary>When the last hand left a kept prop, so it is not taken back mid-swing.</summary>
+    public DateTime? LetGoAt { get; set; }
+
     /// <summary>
     /// True when this is not a spawnable at all. The ends of a constraint are
     /// tracked so they count against the cap and can be culled, but their barcode

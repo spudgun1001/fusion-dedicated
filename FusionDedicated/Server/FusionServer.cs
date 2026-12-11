@@ -5768,6 +5768,11 @@ public sealed class FusionServer : IDisposable
     /// </summary>
     private void PassToHolder(ConnectedPlayer releaser, ushort entityId)
     {
+        if (Entities.Get(entityId) is { Persistent: true } kept)
+        {
+            kept.LetGoAt = Clock();
+        }
+
         if (Entities.Get(entityId) is not { } entity
             || WorldCatchup.NextHolder(releaser.SmallId, entity.OwnerSmallId, _grabs.HoldersOf(entityId)) is not { } next
             || Players.Get(next) is not { } holder)
@@ -6764,6 +6769,32 @@ public sealed class FusionServer : IDisposable
     /// Once a minute, what Steam measures of each player's connection, so a player who lags can be told
     /// apart from one whose game is slow. Only a bad connection reaches the console.
     /// </summary>
+    /// <summary>
+    /// Hands a kept prop nobody holds or rides back to nobody, so no game simulates it.
+    /// The ownership change stops every game's freeze timer, so a bodiless pose from
+    /// player 0, its owner now, starts it again.
+    /// </summary>
+    private void ReturnKeptProps(DateTime now)
+    {
+        var taken = Entities.Entities
+            .Where(e => e.Persistent && e.OwnerSmallId != null && !e.Occupied
+                        && HoldersOf(e.Id).Count == 0
+                        && (e.LetGoAt == null || now - e.LetGoAt >= TimeSpan.FromSeconds(2)))
+            .ToList();
+
+        foreach (var entity in taken)
+        {
+            Entities.SetOwner(entity.Id, null);
+            AnnounceOwner(entity.Id, PlayerRegistry.ServerSmallId);
+            Broadcast(FusionProtocol.BuildEntityWakePose(PlayerRegistry.ServerSmallId, entity.Id), reliable: true);
+        }
+
+        if (taken.Count > 0)
+        {
+            Log("INFO", $"Kept props returned to nobody: {taken.Count}", console: false);
+        }
+    }
+
     private void LogConnectionHealth()
     {
         var now = Clock();
@@ -6914,6 +6945,8 @@ public sealed class FusionServer : IDisposable
         LogDroppedMessages();
 
         SummariseRefusedSends();
+
+        ReturnKeptProps(Clock());
 
         LogConnectionHealth();
 
