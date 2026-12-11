@@ -549,9 +549,9 @@ A player joining leaves those props unowned too. Only a prop somebody rides or h
 one a plugin placed, is given to the longest-joined player.
 
 Kept props have no owner while nobody uses them, so every game freezes them and none
-simulates them. Grabbing one takes it for as long as it is held or holstered. Once nobody has it and it
-has been still for 2 seconds, the server takes it back within 10 seconds and every game
-freezes it where it stopped; a restart puts it back where it was kept. The log counts kept props with an
+simulates them. Grabbing one takes it for as long as it is held. Within about 12 seconds
+of the last hand leaving, the server takes it back and every game freezes it where it
+was let go; a restart puts it back where it was kept. The log counts kept props with an
 owner once a minute, and on a quiet server that count is 0.
 
 Props handed on stop being ownerless, so orphan cleanup never sees them. Left unchecked the world reaches the entity cap, and from then on **every
