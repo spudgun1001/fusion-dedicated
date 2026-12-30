@@ -72,6 +72,7 @@
   },
   "AllowExplosions": false,
   "ExplosionsPerMinute": 20,
+  "SpawnGuardExempt": [ "AmmoContents" ],
   "FarPoseRange": 80,
   "FarPoseDivisor": 3,
   "MaxAvatarMass": 5000,

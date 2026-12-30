@@ -2128,8 +2128,12 @@ public sealed class FusionServer : IDisposable
             return;
         }
 
+        // Spawned by the game, not a menu, so a burst of these is what the prop does when used.
+        bool guardExempt = request.Value.Source == FusionProtocol.SourceScene
+            && Config.SpawnGuardExempt.Any(w => request.Value.Barcode.Contains(w, StringComparison.OrdinalIgnoreCase));
+
         // First, so a flood of requests that would all be refused is cut off before any other work.
-        if (!_rateLimiter.Allow(sender.SmallId, Clock()))
+        if (!guardExempt && !_rateLimiter.Allow(sender.SmallId, Clock()))
         {
             Refuse(sender, "spawn", $"Spawn by {sender.DisplayName} denied: over the per-second rate cap");
             return;
@@ -2284,7 +2288,7 @@ public sealed class FusionServer : IDisposable
         // this, and counting those would have the guard purge and eventually kick
         // whoever stayed longest, for other people's props.
         int owned = Entities.SpawnsOwnedBy(sender.SmallId);
-        var verdict = Guard.Check(sender, owned);
+        var verdict = guardExempt ? new SpawnGuard.Verdict(true, false, false, "") : Guard.Check(sender, owned);
 
         if (Guard.ExemptOverrun is { } overrun)
         {

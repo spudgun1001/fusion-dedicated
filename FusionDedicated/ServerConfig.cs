@@ -199,6 +199,12 @@ public sealed class ServerConfig
     /// </summary>
     public bool AllowExplosions { get; set; }
 
+    /// <summary>
+    /// Words in a barcode that the game itself may spawn in a burst, past the per-second cap and the
+    /// spam guard. An ammo can spawns its contents all at once. The same barcode from a menu is still capped.
+    /// </summary>
+    public List<string> SpawnGuardExempt { get; set; } = new() { "AmmoContents" };
+
     /// <summary>Explosions one player may set off in a minute while they are allowed. Zero means no limit.</summary>
     public int ExplosionsPerMinute { get; set; } = 20;
     public PermissionLevel CustomAvatars { get; set; } = PermissionLevel.Default;

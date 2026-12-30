@@ -425,6 +425,11 @@ way a magazine is, nukes and missiles stay refused by name, and each player may 
 `ExplosionsPerMinute` (20) in a minute. Set that to 0 to allow any number. Both are on the
 panel's Spam Guard card and take effect when saved.
 
+Opening an ammo can spawns its contents all at once. A spawn the game makes itself (source 1)
+whose barcode contains a word in `SpawnGuardExempt` (by default `AmmoContents`) skips the
+per-second cap and the spam guard, and still counts towards the entity limits. The same
+barcode asked for from a spawn menu is capped as before.
+
 An avatar swap carries the avatar's proportions and masses, and every other game gives
 the model those numbers, so a modded client sending a huge mass flings whoever it
 touches. A swap whose scale is over `MaxAvatarScale` (50), whose height is over 1.76
