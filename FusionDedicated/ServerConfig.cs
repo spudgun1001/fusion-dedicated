@@ -546,6 +546,24 @@ public sealed class ServerConfig
     public float VoiceRelayRange { get; set; } = 41f;
 
     /// <summary>
+    /// Loudest sample, as a fraction of full scale, below which a voice packet holds no speech and is
+    /// dropped. Fusion sends anything above 0.03. Zero sends every packet.
+    /// </summary>
+    public float VoiceGateLevel { get; set; } = 0.04f;
+
+    /// <summary>How long after a talker's last loud packet their quiet ones still go, so words end whole.</summary>
+    public int VoiceGateHoldMs { get; set; } = 500;
+
+    /// <summary>
+    /// Samples below this fraction of full scale are sent as silence, which Deflate packs to almost
+    /// nothing. It only touches hiss between words. Zero leaves samples alone.
+    /// </summary>
+    public float VoiceSquelchLevel { get; set; } = 0.004f;
+
+    /// <summary>Measure what the gate and the squelch would save and change nothing, to set the levels from a real night.</summary>
+    public bool VoiceGateMeasureOnly { get; set; } = true;
+
+    /// <summary>
     /// Metres past which a player is sent only every <see cref="FarPoseDivisor"/>th pose of somebody.
     /// Fusion moves a body on at its last velocity between poses. Zero sends every pose to everyone.
     /// </summary>
