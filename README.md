@@ -520,14 +520,14 @@ of the speaker, grown the same way for a tall avatar. A player whose voice feeds
 a phone call or a megaphone is heard by everybody, as is a player the server has no
 position for yet, and anybody loading. Set it to 0 to send every voice to everyone. Once
 a minute the log file names the five players who sent the most voice, over 10 KB each, as
-`Voice by sender in the last minute: ...`, so an open mic shows up.
+`Voice by sender in the last minute, before the gate: ...`, so an open mic shows up.
 
 Fusion sends a voice packet for anything above a whisper, so fans, breathing and quiet
 music go out at full rate. The voice gate drops a packet whose loudest sample is under
 `VoiceGateLevel` (0.04 of full scale), unless the talker spoke within `VoiceGateHoldMs`
-(500 ms), so words end whole. It also sends samples under `VoiceSquelchLevel` (0.004) as
-silence, which Fusion's compression packs to almost nothing, and keeps the smaller copy.
-Speech is never cut. `VoiceGateMeasureOnly` is true by default: nothing changes, and once
+(500 ms), so words end whole. It also sends samples under `VoiceSquelchLevel` (0.002) as
+silence when 64 or more come in a row, which Fusion's compression packs to almost nothing,
+and keeps the smaller copy. Single quiet samples inside a word are left alone. `VoiceGateMeasureOnly` is true by default: nothing changes, and once
 a minute the log file says what the gate would save as `Voice gate (measuring): ...`, with
 a count of packets by their loudest sample. Read a busy night's lines, then set the levels
 and turn measuring off. Set either level to 0 to turn that part off.
@@ -705,7 +705,7 @@ gitignored.
 | `VoiceRelayRange` | metres from a speaker past which a player is not sent their voice (41 by default, 0 sends every voice to everyone) |
 | `VoiceGateLevel` | loudest sample, as a fraction of full scale, below which a voice packet is dropped (0.04 by default, 0 turns the gate off) |
 | `VoiceGateHoldMs` | milliseconds after a talker's last loud packet that their quiet ones still go (500 by default) |
-| `VoiceSquelchLevel` | samples below this fraction of full scale are sent as silence (0.004 by default, 0 leaves samples alone) |
+| `VoiceSquelchLevel` | a pause of samples below this fraction of full scale is sent as silence (0.002 by default, 0 leaves samples alone) |
 | `VoiceGateMeasureOnly` | log what the gate would save and change nothing (true by default) |
 | `FreezeKeptProps` | keep kept props with nobody while nobody uses them, so no game simulates them (false by default) |
 | `FarPoseRange` | metres from a player past which somebody gets fewer of their poses (80 by default, 0 sends all) |

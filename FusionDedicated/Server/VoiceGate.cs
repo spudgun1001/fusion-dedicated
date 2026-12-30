@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.IO.Compression;
 using BonelabServerBrowser.Fusion;
@@ -19,6 +20,15 @@ public sealed class VoiceGate
 
     /// <summary>A packet is far larger than this once inflated only if somebody built it to hurt the server.</summary>
     private const int MaxSamples = 65536;
+
+    /// <summary>
+    /// Quiet samples in a row before they count as a pause. A waveform crossing zero inside a word
+    /// is a few samples long, so it is left alone.
+    /// </summary>
+    private const int PauseSamples = 64;
+
+    /// <summary>While only measuring, one packet in this many is squeezed to see what the squelch saves.</summary>
+    private const int MeasureEvery = 8;
 
     /// <summary>Upper edges of the loudness bands in the minute line, as fractions of full scale.</summary>
     public static readonly float[] Bands = { 0.01f, 0.02f, 0.04f, 0.08f, 0.16f };
@@ -59,11 +69,23 @@ public sealed class VoiceGate
         float gateLevel = _config.VoiceGateLevel;
         float squelchLevel = _config.VoiceSquelchLevel;
 
-        if ((gateLevel <= 0 && squelchLevel <= 0) || Read(message) is not var (prefixLength, samples))
+        if (gateLevel <= 0 && squelchLevel <= 0)
         {
             return message;
         }
 
+        var voice = Read(message);
+
+        // Fusion inflates with no limit, so a packet this big is only ever an attack on its listeners.
+        if (voice is { PrefixLength: -1 })
+        {
+            return null;
+        }
+
+        if (voice is not var (prefixLength, samples))
+        {
+            return message;
+        }
         int peak = 0;
 
         foreach (byte sample in samples)
@@ -87,9 +109,16 @@ public sealed class VoiceGate
                                 && now - last < TimeSpan.FromMilliseconds(_config.VoiceGateHoldMs));
         }
 
-        byte[] result = !gated && squelchLevel > 0
-            ? Squelch(message, prefixLength, samples, squelchLevel) ?? message
-            : message;
+        bool measuring = _config.VoiceGateMeasureOnly;
+        int sampled;
+
+        lock (_lock)
+        {
+            sampled = _packets;
+        }
+
+        bool squeeze = !gated && squelchLevel > 0 && (!measuring || sampled % MeasureEvery == 0);
+        byte[] result = squeeze ? Squelch(message, prefixLength, samples, squelchLevel) ?? message : message;
 
         lock (_lock)
         {
@@ -104,11 +133,11 @@ public sealed class VoiceGate
             }
             else
             {
-                _squelchSaved += message.Length - result.Length;
+                _squelchSaved += (message.Length - result.Length) * (measuring ? MeasureEvery : 1);
             }
         }
 
-        if (_config.VoiceGateMeasureOnly)
+        if (measuring)
         {
             return message;
         }
@@ -141,40 +170,54 @@ public sealed class VoiceGate
         }
     }
 
+    /// <summary>What Read hands back for a packet that inflates past <see cref="MaxSamples"/>.</summary>
+    private static readonly (int, byte[])? Oversized = (-1, Array.Empty<byte>());
+
     /// <summary>
     /// Where the outer payload length sits, and the samples. The payload is Fusion's byte array:
-    /// a big-endian length and the deflated A-law bytes.
+    /// a big-endian length and the deflated A-law bytes. Fusion reads no further, so neither does this.
     /// </summary>
     private static (int PrefixLength, byte[] Samples)? Read(byte[] message)
     {
-        if (GateProtocol.TryReadBody(message, FusionProtocol.TagPlayerVoiceChat) is not { Length: >= 4 } body
-            || BinaryPrimitives.ReadInt32BigEndian(body) != body.Length - 4)
+        if (GateProtocol.TryReadBody(message, FusionProtocol.TagPlayerVoiceChat) is not { Length: >= 4 } body)
         {
             return null;
         }
 
+        int length = BinaryPrimitives.ReadInt32BigEndian(body);
+
+        if (length <= 0 || length > body.Length - 4)
+        {
+            return null;
+        }
+
+        var buffer = ArrayPool<byte>.Shared.Rent(MaxSamples + 1);
+
         try
         {
-            using var deflate = new DeflateStream(new MemoryStream(body, 4, body.Length - 4), CompressionMode.Decompress);
-            var samples = new byte[MaxSamples];
+            using var deflate = new DeflateStream(new MemoryStream(body, 4, length), CompressionMode.Decompress);
             int count = 0;
             int read;
 
-            while ((read = deflate.Read(samples, count, MaxSamples - count)) > 0)
+            while ((read = deflate.Read(buffer, count, MaxSamples + 1 - count)) > 0)
             {
                 count += read;
 
-                if (count == MaxSamples)
+                if (count > MaxSamples)
                 {
-                    return null;
+                    return Oversized;
                 }
             }
 
-            return count == 0 ? null : (message.Length - body.Length - 4, samples[..count]);
+            return count == 0 ? null : (message.Length - body.Length - 4, buffer[..count]);
         }
         catch (InvalidDataException)
         {
             return null;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 
@@ -184,14 +227,25 @@ public sealed class VoiceGate
         int floor = (int)(level * 32768f);
         var quiet = (byte[])samples.Clone();
         bool changed = false;
+        int runStart = 0;
 
-        for (int i = 0; i < quiet.Length; i++)
+        for (int i = 0; i <= quiet.Length; i++)
         {
-            if (quiet[i] != Silence && Math.Abs((int)ALawToLinear(quiet[i])) < floor)
+            if (i < quiet.Length && Math.Abs((int)ALawToLinear(quiet[i])) < floor)
             {
-                quiet[i] = Silence;
-                changed = true;
+                continue;
             }
+
+            if (i - runStart >= PauseSamples)
+            {
+                for (int j = runStart; j < i; j++)
+                {
+                    changed |= quiet[j] != Silence;
+                    quiet[j] = Silence;
+                }
+            }
+
+            runStart = i + 1;
         }
 
         if (!changed)
@@ -201,7 +255,7 @@ public sealed class VoiceGate
 
         using var packed = new MemoryStream();
 
-        using (var deflate = new DeflateStream(packed, CompressionLevel.SmallestSize))
+        using (var deflate = new DeflateStream(packed, CompressionLevel.Optimal))
         {
             deflate.Write(quiet);
         }

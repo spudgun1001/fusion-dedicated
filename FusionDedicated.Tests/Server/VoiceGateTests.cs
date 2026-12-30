@@ -42,15 +42,26 @@ public class VoiceGateTests
     }
 
     /// <summary>A voice message as Fusion sends it: route, sender, then the deflated A-law bytes.</summary>
-    internal static byte[] Voice(byte[] alaw, byte sender = Talker)
+    internal static byte[] Voice(byte[] alaw, byte sender = Talker, byte? target = null, bool trailing = false)
     {
         var body = new FusionNetWriter(alaw.Length + 16);
         body.WriteBlock(Deflate(alaw));
 
+        if (trailing)
+        {
+            body.Write((byte)7);
+        }
+
         var message = new FusionNetWriter(alaw.Length + 32);
         message.Write(FusionProtocol.TagPlayerVoiceChat);
-        message.Write((byte)3);
+        message.Write(target == null ? (byte)3 : (byte)4);
         message.Write((byte)1);
+
+        if (target != null)
+        {
+            message.WriteNullable(target);
+        }
+
         message.WriteNullable(sender);
         message.WriteBlock(body.ToArray());
 
@@ -68,15 +79,13 @@ public class VoiceGateTests
 
     internal static byte[] Filled(byte level, int count = 960) => Enumerable.Repeat(level, count).ToArray();
 
-    /// <summary>Speech with a noisy floor between words, so Deflate cannot squeeze the floor on its own.</summary>
+    /// <summary>Words of 100 loud samples with 140 samples of hiss between, which Deflate cannot squeeze on its own.</summary>
     private static byte[] Hissy(out int[] loudAt)
     {
         var random = new Random(1);
-        var hiss = Enumerable.Range(0, 256).Select(b => (byte)b)
-            .Where(b => Math.Abs(VoiceGate.ALawToLinear(b)) / 32768f < 0.002f).ToArray();
-        var samples = Enumerable.Range(0, 960).Select(_ => hiss[random.Next(hiss.Length)]).ToArray();
+        var samples = Enumerable.Range(0, 960).Select(_ => HissSamples[random.Next(HissSamples.Length)]).ToArray();
 
-        loudAt = Enumerable.Range(0, 960).Where(i => i % 7 == 0).ToArray();
+        loudAt = Enumerable.Range(0, 960).Where(i => i % 240 < 100).ToArray();
 
         foreach (int i in loudAt)
         {
@@ -85,6 +94,9 @@ public class VoiceGateTests
 
         return samples;
     }
+
+    private static readonly byte[] HissSamples = Enumerable.Range(0, 256).Select(b => (byte)b)
+        .Where(b => Math.Abs(VoiceGate.ALawToLinear(b)) / 32768f < 0.0018f).ToArray();
 
     [Fact]
     public void Samples_decode_as_Fusion_plays_them()
@@ -153,11 +165,15 @@ public class VoiceGateTests
         var hissy = Voice(Hissy(out _));
 
         Assert.Same(quiet, gate.Filter(Talker, quiet, Start));
-        Assert.Same(hissy, gate.Filter(Talker, hissy, Start.AddSeconds(5)));
+
+        for (int i = 0; i < 16; i++)
+        {
+            Assert.Same(hissy, gate.Filter(Talker, hissy, Start.AddSeconds(5)));
+        }
 
         var tally = gate.TakeTally();
 
-        Assert.Equal(2, tally.Packets);
+        Assert.Equal(17, tally.Packets);
         Assert.Equal(1, tally.Gated);
         Assert.Equal(quiet.Length, tally.GatedBytes);
         Assert.True(tally.SquelchSavedBytes > 0);
@@ -180,5 +196,44 @@ public class VoiceGateTests
         var quiet = Voice(Filled(Level(0.01f)));
 
         Assert.Same(quiet, gate.Filter(Talker, quiet, Start));
+    }
+
+    [Fact]
+    public void Quiet_samples_inside_a_word_are_left_alone()
+    {
+        var gate = new VoiceGate(On());
+        var word = Enumerable.Range(0, 960).Select(i => i % 4 == 0 ? Level(0.5f) : HissSamples[i % HissSamples.Length]).ToArray();
+        var message = Voice(word);
+
+        Assert.Same(message, gate.Filter(Talker, message, Start));
+    }
+
+    [Fact]
+    public void A_packet_too_big_to_be_voice_is_dropped()
+    {
+        var gate = new VoiceGate(new ServerConfig());
+
+        Assert.Null(gate.Filter(Talker, Voice(Filled(0xD5, 70_000)), Start));
+    }
+
+    [Fact]
+    public void A_packet_sent_to_one_player_keeps_its_target_when_rebuilt()
+    {
+        var gate = new VoiceGate(On());
+        var original = Voice(Hissy(out var loudAt), target: 2);
+
+        var filtered = gate.Filter(Talker, original, Start)!;
+
+        Assert.True(filtered.Length < original.Length);
+        Assert.Equal(original.AsSpan(0, 7).ToArray(), filtered.AsSpan(0, 7).ToArray());
+        Assert.All(loudAt, i => Assert.Equal(Level(0.5f), Samples(filtered)[i]));
+    }
+
+    [Fact]
+    public void A_trailing_byte_does_not_get_a_silent_packet_past_the_gate()
+    {
+        var gate = new VoiceGate(On());
+
+        Assert.Null(gate.Filter(Talker, Voice(Filled(Level(0.01f)), trailing: true), Start));
     }
 }

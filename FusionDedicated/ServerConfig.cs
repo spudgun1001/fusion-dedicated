@@ -561,10 +561,10 @@ public sealed class ServerConfig
     public int VoiceGateHoldMs { get; set; } = 500;
 
     /// <summary>
-    /// Samples below this fraction of full scale are sent as silence, which Deflate packs to almost
-    /// nothing. It only touches hiss between words. Zero leaves samples alone.
+    /// A pause of samples below this fraction of full scale is sent as silence, which Deflate packs to
+    /// almost nothing. Fusion plays voice ten times louder than it is sent. Zero leaves samples alone.
     /// </summary>
-    public float VoiceSquelchLevel { get; set; } = 0.004f;
+    public float VoiceSquelchLevel { get; set; } = 0.002f;
 
     /// <summary>Measure what the gate and the squelch would save and change nothing, to set the levels from a real night.</summary>
     public bool VoiceGateMeasureOnly { get; set; } = true;

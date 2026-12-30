@@ -3154,8 +3154,8 @@ public sealed class FusionServer : IDisposable
     ///
     /// Only registering. The catch-up above sends every entity it knows about,
     /// props included, so sending them here as well put each prop on a client
-    /// twice. They are registered ownerless and stay that way, so every game freezes
-    /// them, and being persistent is what stops a cull taking them.
+    /// twice. They are registered ownerless. With FreezeKeptProps they stay that way,
+    /// or else the catch-up adopts each one to an online player. Being persistent is what stops a cull taking them.
     /// </summary>
     private void EnsurePersistentProps(ConnectedPlayer player)
     {
@@ -6859,7 +6859,7 @@ public sealed class FusionServer : IDisposable
 
         if (talkers.Count > 0)
         {
-            Log("INFO", $"Voice by sender in the last minute: {string.Join(", ", talkers)}", console: false);
+            Log("INFO", $"Voice by sender in the last minute, before the gate: {string.Join(", ", talkers)}", console: false);
         }
 
         _voiceBySender.Clear();
