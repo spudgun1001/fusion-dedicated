@@ -3100,7 +3100,8 @@ public sealed class FusionServer : IDisposable
     }
 
     /// <summary>The spawn that puts an entity in front of one player, or null once it is gone.</summary>
-    private byte[]? CatchupSpawnFor(TrackedEntity entity, ConnectedPlayer player)
+    /// <param name="atKeptSpot">Place a kept prop where it was kept, as a joiner is shown it, or where it lies now.</param>
+    private byte[]? CatchupSpawnFor(TrackedEntity entity, ConnectedPlayer player, bool atKeptSpot = true)
     {
         // Gone, or this id now belongs to something else, by the time this is sent.
         if (!ReferenceEquals(Entities.Get(entity.Id), entity))
@@ -3129,12 +3130,13 @@ public sealed class FusionServer : IDisposable
 
         // A kept prop goes where it was kept. Its owner's game can report it
         // anywhere, even before that game has loaded the level.
-        var (x, y, z) = entity.KeptAt ?? (entity.X, entity.Y, entity.Z);
-        byte[] rotation = entity.KeptAt != null ? entity.KeptRotation : entity.Rotation;
+        var keptAt = atKeptSpot ? entity.KeptAt : null;
+        var (x, y, z) = keptAt ?? (entity.X, entity.Y, entity.Z);
+        byte[] rotation = keptAt != null ? entity.KeptRotation : entity.Rotation ?? entity.KeptRotation;
         var position = new Vec3(x, y, z);
 
         // A spawn places the root, but a pose only tells us where the first body is.
-        if (entity.KeptAt == null && entity.RootOffset?.Apply(position, rotation) is { } root)
+        if (keptAt == null && entity.RootOffset?.Apply(position, rotation) is { } root)
         {
             position = root.Position;
             rotation = root.Rotation;
@@ -5352,6 +5354,8 @@ public sealed class FusionServer : IDisposable
     /// </summary>
     private void AnnounceOwner(ushort entityId, byte owner)
     {
+        RevealKeptTo(entityId, owner);
+
         Broadcast(FusionProtocol.BuildOwnershipResponse(owner, entityId), reliable: true);
     }
 
@@ -5783,7 +5787,7 @@ public sealed class FusionServer : IDisposable
 
         _lastKeptCull = now;
 
-        var kept = Entities.Entities.Where(e => e.Persistent).ToList();
+        var kept = Entities.Entities.Where(e => e.Persistent).Select(e => (Entity: e, Range: KeptRangeFor(e.Barcode))).ToList();
 
         if (kept.Count == 0)
         {
@@ -5791,10 +5795,17 @@ public sealed class FusionServer : IDisposable
         }
 
         var inUse = EntitiesInUse();
+        HashSet<ushort> welded;
+
+        lock (_cacheLock)
+        {
+            welded = _constraints.Values.SelectMany(c => c.Props).ToHashSet();
+        }
 
         foreach (var player in Players.Players)
         {
-            if (!player.Loaded || player.Loading || !player.HasPosition || _catchup.Waiting(player.SmallId) > 0)
+            if (!player.Loaded || player.Loading || !player.HasPosition || _catchup.Waiting(player.SmallId) > 0
+                || Backlogged(player))
             {
                 continue;
             }
@@ -5806,32 +5817,71 @@ public sealed class FusionServer : IDisposable
             }
 
             var at = player.LastPosition;
+            int shown = 0;
 
-            foreach (var entity in kept)
+            foreach (var (entity, range) in kept)
             {
-                bool busy = inUse.Contains(entity.Id) || entity.Occupied || entity.OwnerSmallId == player.SmallId
+                bool busy = inUse.Contains(entity.Id) || welded.Contains(entity.Id) || entity.Occupied
+                            || entity.OwnerSmallId == player.SmallId
                             || (Config.FreezeKeptProps && entity.OwnerSmallId != null);
-                var (x, y, z) = entity.KeptAt ?? (entity.X, entity.Y, entity.Z);
-                float distance = new Vec3(x - at.X, y - at.Y, z - at.Z).Magnitude;
-                float range = KeptRangeFor(entity.Barcode);
+
+                // Where it lies, not where it was kept, since somebody may have carried it off.
+                float distance = new Vec3(entity.X - at.X, entity.Y - at.Y, entity.Z - at.Z).Magnitude;
 
                 if (hidden.Contains(entity.Id))
                 {
-                    if ((busy || distance <= range) && CatchupSpawnFor(entity, player) is { } spawn
-                        && SendTo(player.Connection, spawn, reliable: true))
+                    if ((busy || distance <= range) && shown < KeptShowsPerSecond && ShowKept(player, entity))
                     {
                         hidden.Remove(entity.Id);
-                        ReplayVariables(player, entity.Id);
+                        shown++;
                     }
                 }
                 else if (!busy && distance > range + Config.KeptPropRangeMargin
-                         && SendTo(player.Connection,
-                             ServerProtocol.WriteDespawnResponse(PlayerRegistry.ServerSmallId, entity.Id, despawnEffect: false),
-                             reliable: true))
+                         && Delivered(player, ServerProtocol.WriteDespawnResponse(
+                             PlayerRegistry.ServerSmallId, entity.Id, despawnEffect: false)))
                 {
                     hidden.Add(entity.Id);
                 }
             }
+        }
+    }
+
+    /// <summary>Kept props given back to one player a second, so walking into a crowd of them is not a burst.</summary>
+    private const int KeptShowsPerSecond = 20;
+
+    /// <summary>Sent now, or held behind what already waits for them, which still reaches them in order.</summary>
+    private bool Delivered(ConnectedPlayer player, byte[] message)
+        => SendTo(player.Connection, message, reliable: true)
+           || _retry.Waiting(player.Connection.m_HSteamNetConnection) > 0;
+
+    /// <summary>
+    /// Gives a player back a kept prop where it lies, with its owner's cull status as a joiner is
+    /// told it. Its variables follow once their game asks about it.
+    /// </summary>
+    private bool ShowKept(ConnectedPlayer player, TrackedEntity entity)
+    {
+        if (CatchupSpawnFor(entity, player, atKeptSpot: false) is not { } spawn || !Delivered(player, spawn))
+        {
+            return false;
+        }
+
+        if (entity.CulledForOwner && entity.OwnerSmallId is { } owner && owner != player.SmallId
+            && Players.Get(owner) != null)
+        {
+            Delivered(player, FusionProtocol.BuildCullStatus(owner, player.SmallId, entity.Id, true));
+        }
+
+        return true;
+    }
+
+    /// <summary>Gives a new owner a kept prop their game was told to drop, before they are told they own it.</summary>
+    private void RevealKeptTo(ushort entityId, byte owner)
+    {
+        if (_keptHidden.TryGetValue(owner, out var hidden) && hidden.Contains(entityId)
+            && Entities.Get(entityId) is { } entity && Players.Get(owner) is { } player
+            && ShowKept(player, entity))
+        {
+            hidden.Remove(entityId);
         }
     }
 

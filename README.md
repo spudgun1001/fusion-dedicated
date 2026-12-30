@@ -579,8 +579,12 @@ has finished loading loses the kept props more than `KeptPropRange` (60 m) plus
 variables the server holds for them, so a screen shows what it showed before. `KeptPropRanges`
 gives props whose barcode starts with a key their own range, the longest match winning: by
 default payphones, ATM screens and stock boards go at 30 m. A kept prop somebody holds,
-holsters, rides or has taken goes to everybody, and its owner always keeps it. Phone calls
-still carry across the map, since each caller stands at their own phone.
+holsters, rides, has taken or has welded goes to everybody, and its owner always keeps it.
+Distance is measured from where a prop lies, and one given back is placed there. Each player
+is given back at most 20 a second, and nobody is touched while their sends are backed up.
+With `FreezeKeptProps` off every kept prop has an owner, who keeps them all, so turn the
+freeze on to get the most from this. Phone calls still carry across the map, since each
+caller stands at their own phone.
 
 Props handed on stop being ownerless, so orphan cleanup never sees them. Left unchecked the world reaches the entity cap, and from then on **every
 spawn is silently refused**, the player pulls the trigger and nothing happens.

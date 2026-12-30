@@ -161,4 +161,117 @@ public class KeptPropRangeTests
 
         Assert.DoesNotContain(world.Transport.SentTo(late.Connection), sent => sent.Message[0] == ServerProtocol.TagDespawnResponse);
     }
+
+    private static int SpawnsOf(World world, FakePlayer player, ushort id)
+        => world.Transport.SentTo(player.Connection)
+            .Count(sent => sent.Message[0] == FusionProtocol.TagSpawnResponse
+                           && FusionProtocol.TryReadSpawnResponse(sent.Message)?.EntityId == id);
+
+    [Fact]
+    public void A_kept_prop_given_back_while_sends_are_held_up_reaches_the_player_once()
+    {
+        var (world, joel, kanza) = Build();
+        using var _ = world;
+        Second(world);
+        int before = SpawnsOf(world, kanza, Kiosk);
+
+        world.Transport.FailSendsWith = "k_EResultLimitExceeded";
+        StandAt(kanza, 10);
+        Second(world);
+        Second(world);
+        world.Transport.FailSendsWith = null;
+        Second(world);
+        Second(world);
+
+        Assert.Equal(before + 1, SpawnsOf(world, kanza, Kiosk));
+    }
+
+    [Fact]
+    public void A_kept_prop_carried_away_is_judged_from_where_it_lies()
+    {
+        var (world, joel, kanza) = Build();
+        using var _ = world;
+        var kiosk = world.Server.Entities.Get(Kiosk)!;
+        kiosk.KeptAt = (0f, 0f, 0f);
+        kiosk.X = 100;
+        Second(world);
+
+        Assert.True(Has(kanza, Kiosk));
+        Assert.False(Has(joel, Kiosk));
+    }
+
+    [Fact]
+    public void A_welded_kept_prop_is_never_taken_away()
+    {
+        var (world, joel, kanza) = Build();
+        using var _ = world;
+        joel.Send(ModuleProtocol.WriteModuleToClients(ModuleProtocol.ConstraintCreateTag, joel.SmallId,
+            ConstraintPayloads.Build(joel.SmallId, new EntityEnd(Kiosk), new SceneEnd("/Level/Wall"))));
+        world.Sync();
+
+        Second(world);
+
+        Assert.True(Has(kanza, Kiosk));
+    }
+
+    [Fact]
+    public void A_kept_prop_given_back_brings_its_owners_culled_status()
+    {
+        var (world, joel, kanza) = Build(new ServerConfig { CullOrphanedEntities = false, CullKeptPropsByRange = true });
+        using var _ = world;
+        world.Server.Entities.SetOwner(Kiosk, joel.SmallId);
+        Second(world);
+        world.Server.Entities.SetCulledForOwner(Kiosk, true);
+
+        StandAt(kanza, 10);
+        Second(world);
+
+        Assert.Contains(world.Transport.SentTo(kanza.Connection),
+            sent => FusionProtocol.TryReadCullStatus(sent.Message) is { EntityId: Kiosk, Culled: true });
+    }
+
+    [Fact]
+    public void A_player_handed_a_kept_prop_they_lack_is_given_it_at_once()
+    {
+        var world = new World(new ServerConfig { CullOrphanedEntities = false, CullKeptPropsByRange = true });
+        using var _ = world;
+        var kanza = world.Join(76561198000000002, "Kanza");
+        kanza.FinishLoading();
+        Keep(world, Kiosk, KioskBarcode, 0);
+        world.Sync();
+        StandAt(kanza, 100);
+        Second(world);
+        Assert.False(Has(kanza, Kiosk));
+
+        // The newcomer's catch-up adopts the ownerless kept prop to the longest-standing player.
+        var newbie = world.Join(76561198000000003, "Newbie");
+        world.Sync();
+
+        Assert.Equal(kanza.SmallId, world.Server.Entities.Get(Kiosk)!.OwnerSmallId);
+        Assert.True(Has(kanza, Kiosk));
+    }
+
+    [Fact]
+    public void Kept_props_given_back_to_one_player_stop_at_twenty_a_second()
+    {
+        var world = new World(Culling());
+        using var _ = world;
+        var kanza = world.Join(76561198000000002, "Kanza");
+        kanza.FinishLoading();
+
+        for (ushort i = 0; i < 25; i++)
+        {
+            Keep(world, (ushort)(1000 + i), KioskBarcode, 0);
+        }
+
+        world.Sync();
+        StandAt(kanza, 200);
+        Second(world);
+        int before = Enumerable.Range(1000, 25).Sum(id => SpawnsOf(world, kanza, (ushort)id));
+
+        StandAt(kanza, 0);
+        Second(world);
+
+        Assert.Equal(before + 20, Enumerable.Range(1000, 25).Sum(id => SpawnsOf(world, kanza, (ushort)id)));
+    }
 }
