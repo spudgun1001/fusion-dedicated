@@ -218,7 +218,8 @@ public sealed class FusionServer : IDisposable
                 .GroupBy(m => m.Barcode)
                 .ToDictionary(g => g.Key, g => g.First().ModId, StringComparer.Ordinal),
             file,
-            Config.ExtendedProtection);
+            Config.ExtendedProtection,
+            Config.AllowExplosions);
 
         var limits = ExtendedLimits.Resolve(Config.ExtendedProtection, file);
 
@@ -426,6 +427,7 @@ public sealed class FusionServer : IDisposable
         _thinning.ForgetPlayer(player.SmallId);
         _voiceProxies.Forget(player.SmallId);
         _voiceGate.Forget(player.SmallId);
+        _explosions.Forget(player.SmallId);
         _retry.Forget(player.Connection.m_HSteamNetConnection);
         _congestionLog.Remove(player.SmallId);
         _refusals.Forget(player.SmallId);
@@ -2167,8 +2169,14 @@ public sealed class FusionServer : IDisposable
 
         // blocklist.json is reread when saved; server.json is not, so the exemptions
         // there can be tuned without a restart.
+        bool explosion = Config.AllowExplosions
+            && request.Value.Barcode.Contains(BuiltInSafety.ExplosionKeyword, StringComparison.OrdinalIgnoreCase);
+
+        // A detonation spawns its explosion for whoever threw it, so it goes past the spawn rank
+        // the way a magazine does.
         var exempt = Config.SpawningExempt
-            .Concat(Blocklist?.Current?.SpawnExempt ?? Enumerable.Empty<string>());
+            .Concat(Blocklist?.Current?.SpawnExempt ?? Enumerable.Empty<string>())
+            .Concat(explosion ? new[] { BuiltInSafety.ExplosionKeyword } : Array.Empty<string>());
 
         var rankVerdict = SpawnAuthority.Check(
             sender.Permission, Config.Spawning, request.Value.Barcode, exempt,
@@ -2187,6 +2195,13 @@ public sealed class FusionServer : IDisposable
         {
             Refuse(sender, "spawn", $"Spawn of '{request.Value.Barcode}' by {sender.DisplayName} " +
                         $"denied by the {blockVerdict.Layer} blocklist: {blockVerdict.Reason}");
+            return;
+        }
+
+        if (explosion && !_explosions.Allow(sender.SmallId, Config.ExplosionsPerMinute, Clock()))
+        {
+            Refuse(sender, "spawn", $"Spawn of '{request.Value.Barcode}' by {sender.DisplayName} " +
+                        $"denied: over {Config.ExplosionsPerMinute} explosions a minute");
             return;
         }
 
@@ -5732,6 +5747,8 @@ public sealed class FusionServer : IDisposable
     private readonly VoiceProxyInputs _voiceProxies = new();
 
     private readonly VoiceGate _voiceGate;
+
+    private readonly ExplosionLimit _explosions = new();
 
     /// <summary>Voice bytes each player sent since the last health line, so an open mic shows up.</summary>
     private readonly Dictionary<string, long> _voiceBySender = new();

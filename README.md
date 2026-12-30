@@ -418,6 +418,13 @@ hits on someone they are holding are always dropped, since those were knocking h
 players out. The log totals each pair's dropped hits once a minute. These apply
 while `ExtendedProtection` is on, to every rank.
 
+A grenade going off spawns its explosion, and the built-in "explosion" keyword and the
+spawn rank refuse every one. Set `AllowExplosions` to true to let them go off, or leave it
+false to keep explosives inert. While it is on, an explosion is let past the spawn rank the
+way a magazine is, nukes and missiles stay refused by name, and each player may set off
+`ExplosionsPerMinute` (20) in a minute. Set that to 0 to allow any number. Both are on the
+panel's Spam Guard card and take effect when saved.
+
 An avatar swap carries the avatar's proportions and masses, and every other game gives
 the model those numbers, so a modded client sending a huge mass flings whoever it
 touches. A swap whose scale is over `MaxAvatarScale` (50), whose height is over 1.76

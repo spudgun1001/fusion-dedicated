@@ -22,19 +22,22 @@ public sealed class BlocklistEvaluator
     private readonly IReadOnlyDictionary<string, int> _catalogue;
     private readonly BlocklistFile? _file;
     private readonly bool _extended;
+    private readonly bool _allowExplosions;
 
     public BlocklistEvaluator(
         IReadOnlySet<string> operatorBarcodes,
         GlobalModBlacklist? global = null,
         IReadOnlyDictionary<string, int>? catalogue = null,
         BlocklistFile? file = null,
-        bool extendedProtection = false)
+        bool extendedProtection = false,
+        bool allowExplosions = false)
     {
         _operatorBarcodes = operatorBarcodes;
         _global = global;
         _catalogue = catalogue ?? new Dictionary<string, int>();
         _file = file?.Enabled == true ? file : null;
         _extended = extendedProtection;
+        _allowExplosions = allowExplosions;
     }
 
     public BlockVerdict Check(string barcode, PermissionLevel senderRank = PermissionLevel.Default)
@@ -55,6 +58,11 @@ public sealed class BlocklistEvaluator
 
             foreach (string keyword in BuiltInSafety.Keywords)
             {
+                if (_allowExplosions && keyword == BuiltInSafety.ExplosionKeyword)
+                {
+                    continue;
+                }
+
                 if (barcode.Contains(keyword, StringComparison.OrdinalIgnoreCase))
                 {
                     return new BlockVerdict(true, "built-in", $"barcode contains '{keyword}'");

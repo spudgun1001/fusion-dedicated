@@ -62,6 +62,8 @@
   "VoiceSquelchLevel": 0.002,
   "VoiceGateMeasureOnly": true,
   "FreezeKeptProps": false,
+  "AllowExplosions": false,
+  "ExplosionsPerMinute": 20,
   "FarPoseRange": 80,
   "FarPoseDivisor": 3,
   "MaxAvatarMass": 5000,

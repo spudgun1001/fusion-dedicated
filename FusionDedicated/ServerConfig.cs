@@ -192,6 +192,15 @@ public sealed class ServerConfig
     /// means the rank covers every spawn whatever asked for it.
     /// </summary>
     public List<int> SpawningExemptSources { get; set; } = new();
+
+    /// <summary>
+    /// Let grenades and other explosives go off. A detonation spawns an explosion, which the built-in
+    /// "explosion" keyword and the spawn rank otherwise refuse. Nukes stay refused either way.
+    /// </summary>
+    public bool AllowExplosions { get; set; }
+
+    /// <summary>Explosions one player may set off in a minute while they are allowed. Zero means no limit.</summary>
+    public int ExplosionsPerMinute { get; set; } = 20;
     public PermissionLevel CustomAvatars { get; set; } = PermissionLevel.Default;
     public PermissionLevel Kicking { get; set; } = PermissionLevel.Operator;
     public PermissionLevel Banning { get; set; } = PermissionLevel.Operator;

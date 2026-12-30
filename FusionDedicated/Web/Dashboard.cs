@@ -566,6 +566,8 @@ public sealed class Dashboard
                 avatarSwapsPerSecond = _config.AvatarSwapsPerSecond,
                 rpcMessagesPerSecond = _config.RpcMessagesPerSecond,
                 catchupMessagesPerSecond = _config.CatchupMessagesPerSecond,
+                allowExplosions = _config.AllowExplosions,
+                explosionsPerMinute = _config.ExplosionsPerMinute,
             },
             resources = BuildResources(),
             gameplay = new
@@ -1271,6 +1273,12 @@ public sealed class Dashboard
             // Crash protection
             ReadBool(query, "antiSpam", v => _config.AntiSpamEnabled = v);
             ReadLevel(query, "antiSpamExemptLevel", v => _config.AntiSpamExemptLevel = v);
+            ReadBool(query, "allowExplosions", v => _config.AllowExplosions = v);
+
+            if (int.TryParse(query["explosionsPerMinute"], out var explosions) && explosions is >= 0 and <= 1000)
+            {
+                _config.ExplosionsPerMinute = explosions;
+            }
 
             if (int.TryParse(query["spawnBurstLimit"], out var burst) && burst is >= 1 and <= 1000)
             {
@@ -1335,6 +1343,9 @@ public sealed class Dashboard
             }
 
             _config.Save(Program.ConfigPath);
+
+            // The blocklist reads AllowExplosions when it is built.
+            _server.RebuildBlocklist();
 
             // Reaches players who are already connected, not just the browser listing.
             _server.PushSettings();

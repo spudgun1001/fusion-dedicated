@@ -46,6 +46,17 @@ public class BuiltInSafetyTests
     }
 
     [Fact]
+    public void Allowing_explosions_lifts_only_the_explosion_keyword()
+    {
+        var evaluator = new BlocklistEvaluator(
+            new HashSet<string>(StringComparer.Ordinal), extendedProtection: true, allowExplosions: true);
+
+        Assert.False(evaluator.Check("Bonewar.BWsGrenadePack.Spawnable.Explosion").Blocked);
+        Assert.True(evaluator.Check("BaBaCorp.MiscExplosiveDevices.Spawnable.ExplosionMicroNuke").Blocked);
+        Assert.True(evaluator.Check("BaBaCorp.MiscExplosiveDevices.Spawnable.ExplosionMissile").Blocked);
+    }
+
+    [Fact]
     public void Built_in_list_is_off_when_extended_protection_is_off()
     {
         var verdict = Evaluator(extended: false)

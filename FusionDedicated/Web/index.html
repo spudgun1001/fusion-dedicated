@@ -861,6 +861,10 @@
             <div class="t">Enabled</div>
             <i class="switch" id="sw-antiSpam"></i>
           </label>
+          <label class="row" onclick="flip('allowExplosions')">
+            <div class="t">Allow explosions</div>
+            <i class="switch" id="sw-allowExplosions"></i>
+          </label>
         </div>
       </div>
       <div class="fields" style="margin-top:14px">
@@ -872,6 +876,7 @@
         <div><label>Avatars/s</label><input id="fAvatarRate" type="number" min="0" max="1000" data-s></div>
         <div><label>RPC/s</label><input id="fRpcRate" type="number" min="0" max="1000" data-s></div>
         <div><label>Catch-up/s</label><input id="fCatchupRate" type="number" min="0" max="1000" data-s></div>
+        <div><label>Explosions/min</label><input id="fExplosionRate" type="number" min="0" max="1000" data-s></div>
         <div class="full">
           <label>Exempt</label>
           <select id="fExempt" data-s>
@@ -1849,6 +1854,7 @@ function renderSettings(d) {
   TOGGLES.forEach(t => $('sw-' + t[0]).classList.toggle('on', !!draft[t[0]]));
   $('sw-cullOrphans').classList.toggle('on', !!draft.cullOrphans);
   $('sw-antiSpam').classList.toggle('on', !!draft.antiSpam);
+  $('sw-allowExplosions').classList.toggle('on', !!draft.allowExplosions);
 
   GATES.forEach(g => {
     [...$('gate-' + g[0]).children].forEach((b, i) => b.classList.toggle('on', draft[g[0]] === i - 1));
@@ -1868,6 +1874,7 @@ function revert() {
   draft = Object.assign({}, d.gameplay, d.permissions, {
     cullOrphans: d.limits.cullOrphans,
     antiSpam: g.enabled,
+    allowExplosions: g.allowExplosions,
   });
 
   $('fName').value = d.server.name;
@@ -1894,6 +1901,7 @@ function revert() {
   $('fAvatarRate').value = g.avatarSwapsPerSecond;
   $('fRpcRate').value = g.rpcMessagesPerSecond;
   $('fCatchupRate').value = g.catchupMessagesPerSecond;
+  $('fExplosionRate').value = g.explosionsPerMinute;
   $('fExempt').value = g.exemptLevel;
 
   dirty = false;
@@ -1938,6 +1946,8 @@ async function saveSettings() {
     rpcMessagesPerSecond: $('fRpcRate').value,
     catchupMessagesPerSecond: $('fCatchupRate').value,
     antiSpamExemptLevel: $('fExempt').value,
+    allowExplosions: !!draft.allowExplosions,
+    explosionsPerMinute: $('fExplosionRate').value,
   });
 
   TOGGLES.forEach(t => q.set(t[0], !!draft[t[0]]));

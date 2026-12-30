@@ -48,8 +48,11 @@ public static class BuiltInSafety
         "icbm",
         "blackhole",
         "singularity",
-        "explosion",
+        ExplosionKeyword,
     };
+
+    /// <summary>The keyword that also catches every grenade going off, lifted when explosions are allowed.</summary>
+    public const string ExplosionKeyword = "explosion";
 
     /// <summary>Used when blocklist.json is absent, so the guards still have limits.</summary>
     public const int DefaultMaxSpawnsPerSecond = 5;
