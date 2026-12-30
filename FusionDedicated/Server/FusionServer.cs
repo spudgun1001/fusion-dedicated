@@ -72,6 +72,7 @@ public sealed class FusionServer : IDisposable
     {
         _transport = transport ?? new SteamSocketTransport(message => Log("ERROR", $"Failed to read a packet: {message}"));
         Config = config;
+        _voiceGate = new VoiceGate(config);
         Players.MaxPlayers = config.MaxPlayers;
         Entities.Capacity = config.MaxEntities;
         Entities.Clock = () => Clock();
@@ -424,6 +425,7 @@ public sealed class FusionServer : IDisposable
         _avatarStrikes.Forget(player.SmallId);
         _thinning.ForgetPlayer(player.SmallId);
         _voiceProxies.Forget(player.SmallId);
+        _voiceGate.Forget(player.SmallId);
         _retry.Forget(player.Connection.m_HSteamNetConnection);
         _congestionLog.Remove(player.SmallId);
         _refusals.Forget(player.SmallId);
@@ -1024,6 +1026,13 @@ public sealed class FusionServer : IDisposable
                 }
 
                 _voiceBySender[sender.DisplayName] = _voiceBySender.GetValueOrDefault(sender.DisplayName) + message.Length;
+
+                if (_voiceGate.Filter(sender.SmallId, message, Clock()) is not { } gatedVoice)
+                {
+                    return;
+                }
+
+                message = gatedVoice;
 
                 if (Config.VoiceRelayRange > 0 && ServerProtocol.ReadRoute(message).RelayType == 3)
                 {
@@ -5717,6 +5726,8 @@ public sealed class FusionServer : IDisposable
 
     private readonly VoiceProxyInputs _voiceProxies = new();
 
+    private readonly VoiceGate _voiceGate;
+
     /// <summary>Voice bytes each player sent since the last health line, so an open mic shows up.</summary>
     private readonly Dictionary<string, long> _voiceBySender = new();
 
@@ -6803,6 +6814,17 @@ public sealed class FusionServer : IDisposable
         }
 
         _voiceBySender.Clear();
+
+        if (_voiceGate.TakeTally() is { Packets: > 0 } gate)
+        {
+            var bands = VoiceGate.Bands.Select((edge, i) => $"<{edge:0.###} {gate.Loudness[i]}")
+                .Append($"louder {gate.Loudness[^1]}");
+
+            Log("INFO", $"Voice gate ({(Config.VoiceGateMeasureOnly ? "measuring" : "on")}): {gate.Packets} packet(s), " +
+                        $"{gate.Bytes / 1000} KB; no speech in {gate.Gated} ({gate.GatedBytes / 1000} KB); " +
+                        $"hiss squelch {gate.SquelchSavedBytes / 1000} KB; loudest sample {string.Join(", ", bands)}",
+                console: false);
+        }
 
         if (_magazinesCulled + _gadgetsCulled + _shellsUsedUp > 0)
         {

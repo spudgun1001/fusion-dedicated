@@ -17,7 +17,7 @@ public class VoiceGateTests
     private static ServerConfig On() => new() { VoiceGateMeasureOnly = false };
 
     /// <summary>The A-law byte whose level is closest to this fraction of full scale.</summary>
-    private static byte Level(float fraction)
+    internal static byte Level(float fraction)
         => Enumerable.Range(0, 256).Select(b => (byte)b)
             .Where(b => VoiceGate.ALawToLinear(b) > 0)
             .MinBy(b => Math.Abs(VoiceGate.ALawToLinear(b) / 32768f - fraction));
@@ -42,7 +42,7 @@ public class VoiceGateTests
     }
 
     /// <summary>A voice message as Fusion sends it: route, sender, then the deflated A-law bytes.</summary>
-    private static byte[] Voice(byte[] alaw)
+    internal static byte[] Voice(byte[] alaw, byte sender = Talker)
     {
         var body = new FusionNetWriter(alaw.Length + 16);
         body.WriteBlock(Deflate(alaw));
@@ -51,7 +51,7 @@ public class VoiceGateTests
         message.Write(FusionProtocol.TagPlayerVoiceChat);
         message.Write((byte)3);
         message.Write((byte)1);
-        message.WriteNullable(Talker);
+        message.WriteNullable(sender);
         message.WriteBlock(body.ToArray());
 
         return message.ToArray();
@@ -66,7 +66,7 @@ public class VoiceGateTests
         return Inflate(reader.ReadRaw(length).ToArray());
     }
 
-    private static byte[] Filled(byte level, int count = 960) => Enumerable.Repeat(level, count).ToArray();
+    internal static byte[] Filled(byte level, int count = 960) => Enumerable.Repeat(level, count).ToArray();
 
     /// <summary>Speech with a noisy floor between words, so Deflate cannot squeeze the floor on its own.</summary>
     private static byte[] Hissy(out int[] loudAt)
