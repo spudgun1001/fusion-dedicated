@@ -87,6 +87,13 @@ public sealed class FusionServer : IDisposable
         // A prop's saved variables go with it, or a busy level fills the cache and
         // newer props stop being replayed to anybody who joins.
         Entities.Removed += id => _rpcVariables.ForgetEntity(id);
+        Entities.Removed += id =>
+        {
+            foreach (var hidden in _keptHidden.Values)
+            {
+                hidden.Remove(id);
+            }
+        };
 
         // Nobody holds a prop that has gone.
         Entities.Removed += id => _grabs.ForgetEntity(id);
@@ -428,6 +435,7 @@ public sealed class FusionServer : IDisposable
         _voiceProxies.Forget(player.SmallId);
         _voiceGate.Forget(player.SmallId);
         _explosions.Forget(player.SmallId);
+        _keptHidden.Remove(player.SmallId);
         _retry.Forget(player.Connection.m_HSteamNetConnection);
         _congestionLog.Remove(player.SmallId);
         _refusals.Forget(player.SmallId);
@@ -3083,61 +3091,64 @@ public sealed class FusionServer : IDisposable
 
         foreach (var entity in replay)
         {
-            _catchup.Enqueue(player, () =>
-            {
-                // Gone, or this id now belongs to something else, by the time this is sent.
-                if (!ReferenceEquals(Entities.Get(entity.Id), entity))
-                {
-                    return null;
-                }
-
-                // An owner every client will agree on. A client registers what it is
-                // told it owns with its own update loop and starts sending poses for
-                // it, so naming the person being caught up meant each new arrival
-                // took ownership of every ownerless prop and they all simulated the
-                // same object against each other. That is what flinging looks like.
-                //
-                // Adopting rather than naming one for this message alone, so the next
-                // person told about it hears the same answer.
-                //
-                // Only what somebody rides or holds, or a plugin spawned, and a kept prop
-                // while kept props are not frozen. Anything else goes as owned by player 0,
-                // who is nobody, so every game freezes it and the first grab claims it.
-                bool frozenKept = entity.Persistent && Config.FreezeKeptProps;
-                byte owner = entity.OwnerSmallId
-                    ?? (((entity.PluginSpawned || entity.Persistent) && !frozenKept) || entity.Occupied
-                        || HoldersOf(entity.Id).Count > 0
-                        ? Adopt(entity, player)
-                        : PlayerRegistry.ServerSmallId);
-
-                // A kept prop goes where it was kept. Its owner's game can report it
-                // anywhere, even before that game has loaded the level.
-                var (x, y, z) = entity.KeptAt ?? (entity.X, entity.Y, entity.Z);
-                byte[] rotation = entity.KeptAt != null ? entity.KeptRotation : entity.Rotation;
-                var position = new Vec3(x, y, z);
-
-                // A spawn places the root, but a pose only tells us where the first body is.
-                if (entity.KeptAt == null && entity.RootOffset?.Apply(position, rotation) is { } root)
-                {
-                    position = root.Position;
-                    rotation = root.Rotation;
-                }
-
-                // Not tracker zero. A client counts its own spawn trackers up from
-                // zero, and a catch-up naming a tracker it is waiting on would fire
-                // that callback with the wrong thing. Nothing counts this high.
-                return FusionProtocol.BuildSpawnResponse(
-                    owner, owner,
-                    entity.Id, entity.Barcode,
-                    position, rotation,
-                    CatchupTracker,
-                    spawnEffect: false, source: entity.Source);
-            }, reliable: true);
+            _catchup.Enqueue(player, () => CatchupSpawnFor(entity, player), reliable: true);
 
             sent++;
         }
 
         return sent;
+    }
+
+    /// <summary>The spawn that puts an entity in front of one player, or null once it is gone.</summary>
+    private byte[]? CatchupSpawnFor(TrackedEntity entity, ConnectedPlayer player)
+    {
+        // Gone, or this id now belongs to something else, by the time this is sent.
+        if (!ReferenceEquals(Entities.Get(entity.Id), entity))
+        {
+            return null;
+        }
+
+        // An owner every client will agree on. A client registers what it is
+        // told it owns with its own update loop and starts sending poses for
+        // it, so naming the person being caught up meant each new arrival
+        // took ownership of every ownerless prop and they all simulated the
+        // same object against each other. That is what flinging looks like.
+        //
+        // Adopting rather than naming one for this message alone, so the next
+        // person told about it hears the same answer.
+        //
+        // Only what somebody rides or holds, or a plugin spawned, and a kept prop
+        // while kept props are not frozen. Anything else goes as owned by player 0,
+        // who is nobody, so every game freezes it and the first grab claims it.
+        bool frozenKept = entity.Persistent && Config.FreezeKeptProps;
+        byte owner = entity.OwnerSmallId
+            ?? (((entity.PluginSpawned || entity.Persistent) && !frozenKept) || entity.Occupied
+                || HoldersOf(entity.Id).Count > 0
+                ? Adopt(entity, player)
+                : PlayerRegistry.ServerSmallId);
+
+        // A kept prop goes where it was kept. Its owner's game can report it
+        // anywhere, even before that game has loaded the level.
+        var (x, y, z) = entity.KeptAt ?? (entity.X, entity.Y, entity.Z);
+        byte[] rotation = entity.KeptAt != null ? entity.KeptRotation : entity.Rotation;
+        var position = new Vec3(x, y, z);
+
+        // A spawn places the root, but a pose only tells us where the first body is.
+        if (entity.KeptAt == null && entity.RootOffset?.Apply(position, rotation) is { } root)
+        {
+            position = root.Position;
+            rotation = root.Rotation;
+        }
+
+        // Not tracker zero. A client counts its own spawn trackers up from
+        // zero, and a catch-up naming a tracker it is waiting on would fire
+        // that callback with the wrong thing. Nothing counts this high.
+        return FusionProtocol.BuildSpawnResponse(
+            owner, owner,
+            entity.Id, entity.Barcode,
+            position, rotation,
+            CatchupTracker,
+            spawnEffect: false, source: entity.Source);
     }
 
     /// <summary>
@@ -4492,6 +4503,7 @@ public sealed class FusionServer : IDisposable
 
         _catchup.Pump();
         CheckGhostProbes();
+        CullKeptPropsByRange();
 
         List<Action> due;
 
@@ -5749,6 +5761,86 @@ public sealed class FusionServer : IDisposable
     private readonly VoiceGate _voiceGate;
 
     private readonly ExplosionLimit _explosions = new();
+
+    /// <summary>Kept props each player's game was told to drop for being far away.</summary>
+    private readonly Dictionary<byte, HashSet<ushort>> _keptHidden = new();
+
+    private DateTime _lastKeptCull = DateTime.MinValue;
+
+    /// <summary>
+    /// Once a second, drops kept props from the games of players far from them and gives them back
+    /// as those players come near. One somebody holds, rides or took goes to everybody, and nobody
+    /// is touched while they load or are still being caught up.
+    /// </summary>
+    private void CullKeptPropsByRange()
+    {
+        var now = Clock();
+
+        if (!Config.CullKeptPropsByRange || now - _lastKeptCull < TimeSpan.FromSeconds(1))
+        {
+            return;
+        }
+
+        _lastKeptCull = now;
+
+        var kept = Entities.Entities.Where(e => e.Persistent).ToList();
+
+        if (kept.Count == 0)
+        {
+            return;
+        }
+
+        var inUse = EntitiesInUse();
+
+        foreach (var player in Players.Players)
+        {
+            if (!player.Loaded || player.Loading || !player.HasPosition || _catchup.Waiting(player.SmallId) > 0)
+            {
+                continue;
+            }
+
+            if (!_keptHidden.TryGetValue(player.SmallId, out var hidden))
+            {
+                hidden = new HashSet<ushort>();
+                _keptHidden[player.SmallId] = hidden;
+            }
+
+            var at = player.LastPosition;
+
+            foreach (var entity in kept)
+            {
+                bool busy = inUse.Contains(entity.Id) || entity.Occupied || entity.OwnerSmallId == player.SmallId
+                            || (Config.FreezeKeptProps && entity.OwnerSmallId != null);
+                var (x, y, z) = entity.KeptAt ?? (entity.X, entity.Y, entity.Z);
+                float distance = new Vec3(x - at.X, y - at.Y, z - at.Z).Magnitude;
+                float range = KeptRangeFor(entity.Barcode);
+
+                if (hidden.Contains(entity.Id))
+                {
+                    if ((busy || distance <= range) && CatchupSpawnFor(entity, player) is { } spawn
+                        && SendTo(player.Connection, spawn, reliable: true))
+                    {
+                        hidden.Remove(entity.Id);
+                        ReplayVariables(player, entity.Id);
+                    }
+                }
+                else if (!busy && distance > range + Config.KeptPropRangeMargin
+                         && SendTo(player.Connection,
+                             ServerProtocol.WriteDespawnResponse(PlayerRegistry.ServerSmallId, entity.Id, despawnEffect: false),
+                             reliable: true))
+                {
+                    hidden.Add(entity.Id);
+                }
+            }
+        }
+    }
+
+    private float KeptRangeFor(string barcode)
+        => Config.KeptPropRanges
+            .Where(r => barcode.StartsWith(r.Key, StringComparison.Ordinal))
+            .OrderByDescending(r => r.Key.Length)
+            .Select(r => (float?)r.Value)
+            .FirstOrDefault() ?? Config.KeptPropRange;
 
     /// <summary>Voice bytes each player sent since the last health line, so an open mic shows up.</summary>
     private readonly Dictionary<string, long> _voiceBySender = new();

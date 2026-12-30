@@ -572,6 +572,16 @@ has been still for 2 seconds, the server takes it back within 10 seconds and eve
 freezes it where it stopped; a restart puts it back where it was kept. The log counts kept props with an
 owner once a minute, and on a quiet server that count is 0.
 
+Set `CullKeptPropsByRange` to true to keep far kept props out of a player's game, or leave
+it false to send every kept prop to everyone. While it is on, once a second each player who
+has finished loading loses the kept props more than `KeptPropRange` (60 m) plus
+`KeptPropRangeMargin` (15 m) away and is given back those within `KeptPropRange`, with the
+variables the server holds for them, so a screen shows what it showed before. `KeptPropRanges`
+gives props whose barcode starts with a key their own range, the longest match winning: by
+default payphones, ATM screens and stock boards go at 30 m. A kept prop somebody holds,
+holsters, rides or has taken goes to everybody, and its owner always keeps it. Phone calls
+still carry across the map, since each caller stands at their own phone.
+
 Props handed on stop being ownerless, so orphan cleanup never sees them. Left unchecked the world reaches the entity cap, and from then on **every
 spawn is silently refused**, the player pulls the trigger and nothing happens.
 

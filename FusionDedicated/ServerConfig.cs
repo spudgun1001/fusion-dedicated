@@ -561,6 +561,26 @@ public sealed class ServerConfig
     public bool FreezeKeptProps { get; set; }
 
     /// <summary>
+    /// Take a kept prop out of the game of a player who is far from it, and give it back as they
+    /// come near, so far props are neither loaded nor drawn. A prop in use reaches everybody.
+    /// </summary>
+    public bool CullKeptPropsByRange { get; set; }
+
+    /// <summary>Metres within which a player is sent a kept prop.</summary>
+    public float KeptPropRange { get; set; } = 60f;
+
+    /// <summary>Metres past the range before a kept prop is taken away, so one at the edge does not flicker.</summary>
+    public float KeptPropRangeMargin { get; set; } = 15f;
+
+    /// <summary>Ranges for kept props whose barcode starts with the key, in place of <see cref="KeptPropRange"/>. The longest match wins.</summary>
+    public Dictionary<string, float> KeptPropRanges { get; set; } = new()
+    {
+        ["spudgun1001.Payphone."] = 30f,
+        ["spudgun1001.NPCShopKeeper.Spawnable.ATMScreen"] = 30f,
+        ["spudgun1001.NPCShopKeeper.Spawnable.StockBoard"] = 30f,
+    };
+
+    /// <summary>
     /// Loudest sample, as a fraction of full scale, below which a voice packet holds no speech and is
     /// dropped. Fusion sends anything above 0.03. Zero sends every packet.
     /// </summary>

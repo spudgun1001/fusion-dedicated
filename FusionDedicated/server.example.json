@@ -62,6 +62,14 @@
   "VoiceSquelchLevel": 0.002,
   "VoiceGateMeasureOnly": true,
   "FreezeKeptProps": false,
+  "CullKeptPropsByRange": false,
+  "KeptPropRange": 60,
+  "KeptPropRangeMargin": 15,
+  "KeptPropRanges": {
+    "spudgun1001.Payphone.": 30,
+    "spudgun1001.NPCShopKeeper.Spawnable.ATMScreen": 30,
+    "spudgun1001.NPCShopKeeper.Spawnable.StockBoard": 30
+  },
   "AllowExplosions": false,
   "ExplosionsPerMinute": 20,
   "FarPoseRange": 80,
