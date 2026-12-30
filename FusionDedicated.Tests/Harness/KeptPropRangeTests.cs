@@ -274,4 +274,19 @@ public class KeptPropRangeTests
 
         Assert.Equal(before + 20, Enumerable.Range(1000, 25).Sum(id => SpawnsOf(world, kanza, (ushort)id)));
     }
+
+    [Fact]
+    public void A_kept_prop_nobody_has_moved_reports_its_kept_rotation_to_plugins()
+    {
+        var (world, _, _) = Build();
+        using var __ = world;
+        var kiosk = world.Server.Entities.Get(Kiosk)!;
+        kiosk.KeptRotation = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 };
+
+        Assert.Equal(kiosk.KeptRotation, world.Server.FindMotion(Kiosk)!.Value.Rotation);
+
+        kiosk.Rotation = new byte[] { 9, 9, 9, 9, 9, 9, 9, 9 };
+
+        Assert.Equal(kiosk.Rotation, world.Server.FindMotion(Kiosk)!.Value.Rotation);
+    }
 }

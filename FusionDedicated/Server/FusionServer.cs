@@ -3132,7 +3132,7 @@ public sealed class FusionServer : IDisposable
         // anywhere, even before that game has loaded the level.
         var keptAt = atKeptSpot ? entity.KeptAt : null;
         var (x, y, z) = keptAt ?? (entity.X, entity.Y, entity.Z);
-        byte[] rotation = keptAt != null ? entity.KeptRotation : entity.Rotation ?? entity.KeptRotation;
+        byte[] rotation = keptAt != null ? entity.KeptRotation : RestingRotation(entity);
         var position = new Vec3(x, y, z);
 
         // A spawn places the root, but a pose only tells us where the first body is.
@@ -4277,11 +4277,18 @@ public sealed class FusionServer : IDisposable
         };
     }
 
+    /// <summary>
+    /// Its last reported rotation, or where it was kept when it has never reported one. A frozen
+    /// kept prop sends no poses, and an empty rotation turned it to face nowhere in particular.
+    /// </summary>
+    private static byte[] RestingRotation(TrackedEntity entity)
+        => entity.Rotation.Length > 0 ? entity.Rotation : entity.KeptRotation;
+
     /// <summary>Rotation and velocity of one entity, for a plugin. Null when it has gone.</summary>
     public FusionDedicated.Plugins.PluginMotion? FindMotion(ushort entityId)
         => Entities.Get(entityId) is { } entity
             ? new FusionDedicated.Plugins.PluginMotion(
-                entity.Rotation, entity.VelocityX, entity.VelocityY, entity.VelocityZ, entity.LastUpdate)
+                RestingRotation(entity), entity.VelocityX, entity.VelocityY, entity.VelocityZ, entity.LastUpdate)
             : null;
 
     /// <summary>Each body's rotation of a level object, for plugins, or empty.</summary>
