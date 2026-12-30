@@ -522,6 +522,16 @@ position for yet, and anybody loading. Set it to 0 to send every voice to everyo
 a minute the log file names the five players who sent the most voice, over 10 KB each, as
 `Voice by sender in the last minute: ...`, so an open mic shows up.
 
+Fusion sends a voice packet for anything above a whisper, so fans, breathing and quiet
+music go out at full rate. The voice gate drops a packet whose loudest sample is under
+`VoiceGateLevel` (0.04 of full scale), unless the talker spoke within `VoiceGateHoldMs`
+(500 ms), so words end whole. It also sends samples under `VoiceSquelchLevel` (0.004) as
+silence, which Fusion's compression packs to almost nothing, and keeps the smaller copy.
+Speech is never cut. `VoiceGateMeasureOnly` is true by default: nothing changes, and once
+a minute the log file says what the gate would save as `Voice gate (measuring): ...`, with
+a count of packets by their loudest sample. Read a busy night's lines, then set the levels
+and turn measuring off. Set either level to 0 to turn that part off.
+
 `CatchupMessagesPerSecond` (250) caps how many catch-up messages a player is sent each
 second: the props, scene objects and constraints already in the world when they join,
 the holsters and magazines after that, and the level's variables once they finish
@@ -547,6 +557,13 @@ day that was about 590 props, and the heir timed out within 20 seconds.
 
 A player joining leaves those props unowned too. Only a prop somebody rides or holds, or
 one the server or a plugin placed, is given to the longest-joined player.
+
+Set `FreezeKeptProps` to true to keep kept props out of that, or leave it false to have a
+joiner take them on as before. Frozen, kept props have no owner while nobody uses them, so
+every game freezes them and none simulates them. Grabbing one takes it for as long as it is held or holstered. Once nobody has it and it
+has been still for 2 seconds, the server takes it back within 10 seconds and every game
+freezes it where it stopped; a restart puts it back where it was kept. The log counts kept props with an
+owner once a minute, and on a quiet server that count is 0.
 
 Props handed on stop being ownerless, so orphan cleanup never sees them. Left unchecked the world reaches the entity cap, and from then on **every
 spawn is silently refused**, the player pulls the trigger and nothing happens.
@@ -686,6 +703,11 @@ gitignored.
 | `SendRateMin` / `SendRateMax` | bytes a second Steam sends to each player, keep them equal (1048576 by default, 0 keeps Steam's 256 KB) |
 | `SendBufferSize` | bytes Steam holds for one player before it refuses a send (2097152 by default, 0 keeps Steam's 512 KB) |
 | `VoiceRelayRange` | metres from a speaker past which a player is not sent their voice (41 by default, 0 sends every voice to everyone) |
+| `VoiceGateLevel` | loudest sample, as a fraction of full scale, below which a voice packet is dropped (0.04 by default, 0 turns the gate off) |
+| `VoiceGateHoldMs` | milliseconds after a talker's last loud packet that their quiet ones still go (500 by default) |
+| `VoiceSquelchLevel` | samples below this fraction of full scale are sent as silence (0.004 by default, 0 leaves samples alone) |
+| `VoiceGateMeasureOnly` | log what the gate would save and change nothing (true by default) |
+| `FreezeKeptProps` | keep kept props with nobody while nobody uses them, so no game simulates them (false by default) |
 | `FarPoseRange` | metres from a player past which somebody gets fewer of their poses (80 by default, 0 sends all) |
 | `FarPoseDivisor` | those far players get one in this many poses (3 by default, 1 sends all) |
 | `RelayCatchupMagazineClaims` | passes on the magazine claim Fusion sends a joiner, which loads the magazine with the owner's last picked cartridge so a pistol can show shotgun shells (off by default; turn it on to get Fusion's own behaviour back) |

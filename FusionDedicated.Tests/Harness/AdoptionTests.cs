@@ -22,8 +22,8 @@ public class AdoptionTests
         world.Server.Players.Get(kanza.SmallId)!.JoinedAt =
             world.Server.Players.Get(joel.SmallId)!.JoinedAt - TimeSpan.FromMinutes(10);
 
-        var kept = world.Server.Entities.Register(900, "spudgun1001.Payphone.Spawnable.PayphoneWall", 0, 1f, 2f, 3f);
-        kept.Persistent = true;
+        var ridden = world.Server.Entities.Register(900, "Pack.Spawnable.Car", 0, 1f, 2f, 3f);
+        ridden.Occupied = true;
         world.Server.Entities.SetOwner(900, null);
 
         world.Join(LateId, "Late");

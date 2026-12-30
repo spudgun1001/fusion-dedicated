@@ -3085,11 +3085,13 @@ public sealed class FusionServer : IDisposable
                 // Adopting rather than naming one for this message alone, so the next
                 // person told about it hears the same answer.
                 //
-                // Only what somebody rides or holds, or the server placed. A loose prop
-                // goes as owned by player 0, who is nobody, so it stays unowned like a
-                // leaver's and the first grab claims it, instead of a burst on one player.
+                // Only what somebody rides or holds, or a plugin spawned, and a kept prop
+                // while kept props are not frozen. Anything else goes as owned by player 0,
+                // who is nobody, so every game freezes it and the first grab claims it.
+                bool frozenKept = entity.Persistent && Config.FreezeKeptProps;
                 byte owner = entity.OwnerSmallId
-                    ?? (entity.PluginSpawned || entity.Persistent || entity.Occupied || HoldersOf(entity.Id).Count > 0
+                    ?? (((entity.PluginSpawned || entity.Persistent) && !frozenKept) || entity.Occupied
+                        || HoldersOf(entity.Id).Count > 0
                         ? Adopt(entity, player)
                         : PlayerRegistry.ServerSmallId);
 
@@ -3152,8 +3154,8 @@ public sealed class FusionServer : IDisposable
     ///
     /// Only registering. The catch-up above sends every entity it knows about,
     /// props included, so sending them here as well put each prop on a client
-    /// twice. They are registered ownerless; the catch-up adopts each one to an
-    /// online player, and being persistent is what stops a cull taking them.
+    /// twice. They are registered ownerless and stay that way, so every game freezes
+    /// them, and being persistent is what stops a cull taking them.
     /// </summary>
     private void EnsurePersistentProps(ConnectedPlayer player)
     {
@@ -3268,9 +3270,12 @@ public sealed class FusionServer : IDisposable
 
         store.Save();
 
-        // Ownerless from here on. The next join catch-up adopts it to an online
-        // player, the same as any other ownerless entity.
-        Entities.SetOwner(entityId, null);
+        // Frozen, its keeper keeps simulating it until the sweep hands it to nobody and tells
+        // everybody. Otherwise the next join catch-up adopts it to an online player.
+        if (!Config.FreezeKeptProps)
+        {
+            Entities.SetOwner(entityId, null);
+        }
 
         Log("INFO", $"'{entity.ShortName}' will be put back on {Config.LevelTitle}");
         return true;
@@ -5779,7 +5784,14 @@ public sealed class FusionServer : IDisposable
     /// </summary>
     private void PassToHolder(ConnectedPlayer releaser, ushort entityId)
     {
-        if (Entities.Get(entityId) is not { } entity
+        var entity = Entities.Get(entityId);
+
+        if (entity is { Persistent: true })
+        {
+            entity.LetGoAt = Clock();
+        }
+
+        if (entity == null
             || WorldCatchup.NextHolder(releaser.SmallId, entity.OwnerSmallId, _grabs.HoldersOf(entityId)) is not { } next
             || Players.Get(next) is not { } holder)
         {
@@ -6772,6 +6784,35 @@ public sealed class FusionServer : IDisposable
     private DateTime _lastHealthLog = DateTime.MinValue;
 
     /// <summary>
+    /// Hands a kept prop nobody holds or rides back to nobody, so no game simulates it.
+    /// The ownership change stops every game's freeze timer, so a bodiless pose from
+    /// player 0, its owner now, starts it again. A prop still moving waits, or every
+    /// game would freeze it in mid air.
+    /// </summary>
+    private void ReturnKeptProps(DateTime now)
+    {
+        var rest = TimeSpan.FromSeconds(2);
+        var inUse = EntitiesInUse();
+        var taken = Entities.Entities
+            .Where(e => e.Persistent && e.OwnerSmallId != null && !e.Occupied && !inUse.Contains(e.Id)
+                        && now - e.LastUpdate >= rest
+                        && (e.LetGoAt == null || now - e.LetGoAt >= rest))
+            .ToList();
+
+        foreach (var entity in taken)
+        {
+            Entities.SetOwner(entity.Id, null);
+            AnnounceOwner(entity.Id, PlayerRegistry.ServerSmallId);
+            Broadcast(FusionProtocol.BuildEntityWakePose(PlayerRegistry.ServerSmallId, entity.Id), reliable: true);
+        }
+
+        if (taken.Count > 0)
+        {
+            Log("INFO", $"Kept props returned to nobody: {taken.Count}", console: false);
+        }
+    }
+
+    /// <summary>
     /// Once a minute, what Steam measures of each player's connection, so a player who lags can be told
     /// apart from one whose game is slow. Only a bad connection reaches the console.
     /// </summary>
@@ -6785,6 +6826,14 @@ public sealed class FusionServer : IDisposable
         }
 
         _lastHealthLog = now;
+
+        var kept = Entities.Entities.Where(e => e.Persistent).ToList();
+
+        if (kept.Count > 0)
+        {
+            Log("INFO", $"Kept props with an owner: {kept.Count(e => e.OwnerSmallId != null)} of {kept.Count}",
+                console: false);
+        }
 
         foreach (var player in Players.Players)
         {
@@ -6936,6 +6985,11 @@ public sealed class FusionServer : IDisposable
         LogDroppedMessages();
 
         SummariseRefusedSends();
+
+        if (Config.FreezeKeptProps)
+        {
+            ReturnKeptProps(Clock());
+        }
 
         LogConnectionHealth();
 

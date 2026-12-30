@@ -546,6 +546,12 @@ public sealed class ServerConfig
     public float VoiceRelayRange { get; set; } = 41f;
 
     /// <summary>
+    /// Keep kept props with nobody while nobody uses them, so every game freezes them and nobody
+    /// streams them. Off, a joiner takes them on and simulates them as before.
+    /// </summary>
+    public bool FreezeKeptProps { get; set; }
+
+    /// <summary>
     /// Loudest sample, as a fraction of full scale, below which a voice packet holds no speech and is
     /// dropped. Fusion sends anything above 0.03. Zero sends every packet.
     /// </summary>

@@ -170,7 +170,7 @@ public class KeptPropTests : IDisposable
         Assert.True(distance <= 0.01f, $"expected {expected}, got {actual}");
     }
 
-    /// <summary>One payphone kept by the store, and the player who joins first and so owns it.</summary>
+    /// <summary>One payphone kept by the store, and the player who joins first and takes it.</summary>
     private (World World, FakePlayer First, ushort Entity) KeptPayphoneWithItsFirstOwner()
     {
         var world = new World();
@@ -191,7 +191,7 @@ public class KeptPropTests : IDisposable
         var first = world.Join(1001, "First");
         var entity = world.Server.Entities.Entities.Single(e => e.Barcode == Payphone);
 
-        Assert.Equal(first.SmallId, entity.OwnerSmallId);
+        world.Server.Entities.SetOwner(entity.Id, first.SmallId);
 
         return (world, first, entity.Id);
     }
@@ -225,7 +225,7 @@ public class KeptPropTests : IDisposable
         joel.Send(FusionProtocol.BuildEntityPoseUpdate(joel.SmallId, 300, new Vec3(4, 5, 6), default, default, default));
         Assert.True(world.Server.KeepProp(300, ""));
 
-        // Kept props are ownerless until a join adopts them, so hand it back to move it.
+        // Kept props are ownerless, so hand it back to move it.
         world.Server.Entities.SetOwner(300, joel.SmallId);
         joel.Send(FusionProtocol.BuildEntityPoseUpdate(joel.SmallId, 300, new Vec3(40, 50, 60), default, default, default));
 
