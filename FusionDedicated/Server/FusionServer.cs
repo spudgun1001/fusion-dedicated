@@ -132,6 +132,9 @@ public sealed class FusionServer : IDisposable
         _recentRemovals = new RecentRemovals(() => Clock());
         Entities.Removed += id => _recentRemovals.Note(id);
 
+        _removedLately = new RecentRemovals(() => Clock(), TimeSpan.FromMinutes(2));
+        Entities.Removed += id => _removedLately.Note(id);
+
         _removedThisLevel = new RecentRemovals(() => Clock(), TimeSpan.FromMinutes(30));
         Entities.Removed += NoteRemovedThisLevel;
 
@@ -435,6 +438,11 @@ public sealed class FusionServer : IDisposable
         _voiceProxies.Forget(player.SmallId);
         _voiceGate.Forget(player.SmallId);
         _explosions.Forget(player.SmallId);
+
+        foreach (var key in _leftoverTold.Keys.Where(k => k.Player == player.SmallId).ToList())
+        {
+            _leftoverTold.Remove(key);
+        }
         _keptHidden.Remove(player.SmallId);
         _retry.Forget(player.Connection.m_HSteamNetConnection);
         _congestionLog.Remove(player.SmallId);
@@ -5240,6 +5248,11 @@ public sealed class FusionServer : IDisposable
             return;
         }
 
+        if (Entities.Get(entityId) == null && TellToDropLeftover(sender, entityId))
+        {
+            return;
+        }
+
         if (!MayHold(sender, entityId))
         {
             return;
@@ -5601,6 +5614,11 @@ public sealed class FusionServer : IDisposable
 
         var known = Entities.Get(vehicleId);
 
+        if (known == null && TellToDropLeftover(sender, vehicleId))
+        {
+            return;
+        }
+
         // A pose from anybody but the entity's current owner is a stale or racing
         // copy: a client only applies a pose from the owner it was told about, so
         // recording this one would silently move the entity for whoever catches up
@@ -5776,6 +5794,36 @@ public sealed class FusionServer : IDisposable
     private readonly VoiceGate _voiceGate;
 
     private readonly ExplosionLimit _explosions = new();
+
+    /// <summary>Ids removed in the last two minutes, so a copy a player kept of one can be told to go.</summary>
+    private readonly RecentRemovals _removedLately;
+
+    private readonly Dictionary<(byte Player, ushort Id), DateTime> _leftoverTold = new();
+
+    /// <summary>
+    /// A player still building an item when it was removed keeps their copy, and their poses for it
+    /// read as a new piece of the map. Tells their game to drop it, at most every five seconds.
+    /// </summary>
+    /// <returns>True when the id is one the server removed lately, so the caller stops there.</returns>
+    private bool TellToDropLeftover(ConnectedPlayer sender, ushort id)
+    {
+        if (!_removedLately.Contains(id))
+        {
+            return false;
+        }
+
+        var now = Clock();
+
+        if (!_leftoverTold.TryGetValue((sender.SmallId, id), out var told) || now - told >= TimeSpan.FromSeconds(5))
+        {
+            _leftoverTold[(sender.SmallId, id)] = now;
+            SendTo(sender.Connection, ServerProtocol.WriteDespawnResponse(PlayerRegistry.ServerSmallId, id, despawnEffect: false),
+                reliable: true);
+            Log("INFO", $"Told {sender.DisplayName} to drop their copy of entity {id}, which was removed", console: false);
+        }
+
+        return true;
+    }
 
     /// <summary>Kept props each player's game was told to drop for being far away.</summary>
     private readonly Dictionary<byte, HashSet<ushort>> _keptHidden = new();
